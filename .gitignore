@@ -1,5 +1,5 @@
 # Rust build artifacts
-/target/
+/target
 
 # What packaging/stage.sh lays out and nfpm packages
 /dist/
