@@ -85,7 +85,10 @@ cargo test --workspace
   machine down to the `hidraw` numbers, and `usb::hidraw_node` maps a fixture
   node onto the real `/dev` path, so a running daemon is correctly detected as a
   competing writer and the ownership assertions in `crates/daemon/tests/ipc.rs`
-  fail. That is the conflict detector working, not a broken test.
+  fail. That is the conflict detector working, not a broken test. Stopping it
+  also resets the daemon's uptime, history and event ring, so run the suite
+  before starting any observation that has to span that uptime, such as a
+  long panel run in an operator validation.
 - Tests run against a fake tree, never the machine's real sysfs: use
   `kori_hardware_linux::testing::FakeSysfs` (feature `testing`) and the
   `KORI_SYSFS_ROOT` / `KORI_PROC_ROOT` overrides. `crates/daemon/tests/ipc.rs`

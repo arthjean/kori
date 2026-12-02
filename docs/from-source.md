@@ -295,68 +295,74 @@ sysfs tree).
 | `korictl` on disk | ≤ 3 MiB |
 | `korictl telemetry`, 95th percentile of 100 runs | ≤ 50 ms |
 
-Latest output, recorded on 2026-11-18 on the development machine against a release
-`korid` serving an empty sysfs tree (no Kraken, no panel), so the daemon figures
-are those of a daemon with no device to sample. The run on the owned Kraken
-replaces it before the next tag (`docs/releasing.md`).
+Latest output, recorded on 2026-11-18 on the owned hardware (`1e71:300e` on
+firmware `2.0.0`, `1e71:2021` on firmware `1.5.0`) against the release binaries
+of the operator validation below, with the panel streaming and one other client
+connected. The daemon's wakeup budget is skipped for that reason, as the script
+states. The figure it applies to, a daemon with no client and no stream, was
+last measured at 4.00 per second on an empty sysfs tree; it has not yet been
+measured on the owned Kraken. The load average was 7 when this run started,
+from builds outside this project; a run earlier the same day on a quiet machine
+measured the cold start at 212.8 ms.
 
 ```json
 {
   "command": "scripts/budgets.sh",
-  "measured_at": "2026-11-18T13:34:43Z",
+  "measured_at": "2026-11-18T17:32:43Z",
   "kernel": "7.3.4-300.fc45.x86_64",
   "window_s": 60,
   "conditions": {
-    "korid_exe": "~/.cargo-target/kori/release/korid",
-    "other_clients": 0,
-    "panel_streaming": false
+    "korid_exe": "~/.local/bin/korid",
+    "other_clients": 1,
+    "panel_streaming": true
   },
   "measurements": [
     {
       "name": "korid_rss_anon",
-      "value": 21.9,
+      "value": 22.7,
       "unit": "MiB",
       "budget": 32,
       "pass": true
     },
     {
       "name": "korid_cpu",
-      "value": 0.00,
+      "value": 0.18,
       "unit": "percent_of_one_core",
       "budget": null,
       "pass": null
     },
     {
       "name": "korid_wakeups",
-      "value": 4.00,
+      "value": 35.87,
       "unit": "per_second",
       "budget": 6,
-      "pass": true
+      "pass": null,
+      "skipped": "a panel stream was active; the budget applies with none"
     },
     {
       "name": "kori_cold_start_median",
-      "value": 231.2,
+      "value": 526.0,
       "unit": "ms",
       "budget": 700,
       "pass": true
     },
     {
       "name": "kori_rss_anon",
-      "value": 64.3,
+      "value": 64.7,
       "unit": "MiB",
       "budget": 110,
       "pass": true
     },
     {
       "name": "kori_vm_rss",
-      "value": 254.3,
+      "value": 255.0,
       "unit": "MiB",
       "budget": 320,
       "pass": true
     },
     {
       "name": "kori_cpu",
-      "value": 1.23,
+      "value": 1.43,
       "unit": "percent_of_one_core",
       "budget": 1.5,
       "pass": true
@@ -380,15 +386,139 @@ replaces it before the next tag (`docs/releasing.md`).
 }
 ```
 
-**`kori_cpu` sits close to its budget.** This run measured 1.23% of one core;
-four earlier 60-second samples of the window at rest on Monitoring gave 1.30%,
-1.58%, 1.35% and 1.48%, so a run can fail on it. The window's cost is not what
-this measurement changed; it is recorded as found.
+**`kori_cpu` sits close to its budget.** This run measured 1.43% of one core on
+the host GNOME session. Earlier 60-second samples of the window at rest on
+Monitoring gave 1.23%, 1.30%, 1.58%, 1.35%, 1.48% and 1.43%, so a run can fail
+on it. The budget the script enforces is 1.5%; the 1.0% target on Monitoring in
+`tasks/prd-agent-first-control.md` is not met on the host session. The same
+window measured 0.373% over 300 seconds in a nested GNOME Shell (below), which
+says the cost depends on the session the window draws for, not on what the
+window draws.
 
 Total `VmRSS` is dominated by the graphics driver and shader compiler mappings
 linked in by GPUI, shared with the other GPU clients on the machine. It is a
 non-regression ceiling, not an optimization target. The metric the project
 steers by is `RssAnon`.
+
+## Operator validation
+
+Recorded on 2026-11-18 on the owned hardware for
+`tasks/prd-agent-first-control.md` EP-006, against `korid`, `kori` and `korictl`
+built from the working tree that fixes US-021, the Settings shortcut and the
+chart legend (below). Every window session ran nested inside the host GNOME
+session and connected to the real daemon through `KORI_SOCKET`, so the host
+desktop was never driven: GNOME Shell 51.1 headless with a virtual monitor for
+Wayland, openbox on rootful Xwayland (with picom) or on Xvfb for X11. They were
+driven and captured with the nested visual-pass harness Paneflow uses; the
+captures stay on the development machine.
+
+### A hidden window draws nothing
+
+The window's CPU share is the change in `utime + stime` from `/proc/PID/stat`,
+divided by `getconf CLK_TCK` and by the elapsed time, over 300 seconds per
+state, release `kori` on Monitoring at 920x640, panel streaming, load average
+under 3:
+
+```bash
+pid=$(pgrep -n -x kori); a=$(awk '{print $14+$15}' /proc/$pid/stat); sleep 300
+b=$(awk '{print $14+$15}' /proc/$pid/stat)
+awk -v a=$a -v b=$b -v hz=$(getconf CLK_TCK) 'BEGIN{printf "%.3f%%\n",(b-a)/hz/300*100}'
+```
+
+| Session | Compositor | Visible on Monitoring | Minimized | Fully covered |
+|---|---|---|---|---|
+| Wayland | GNOME Shell 51.1 (Mutter), headless | 0.373% | 0.023% | 0.023% |
+| X11 | openbox 3.6.1 and picom on rootful Xwayland | 0.320% | 0.023% | 0.353% |
+
+Minimized was reached with Super+H on Wayland and `xdotool windowminimize` on
+X11; covered with `foot --fullscreen` and with a screen-sized `xmessage`, each
+checked on a capture. The assumption holds when the minimized and covered values
+are at most 0.2% of one core. It holds on Wayland and fails on X11 for a covered
+window: X11 gives the window no occlusion signal, so it keeps drawing every
+second. US-024 is the follow-up.
+
+### The agent path on the owned Kraken
+
+One `korictl` session named `agent-ep006`, with the window open on Cooling in
+the nested GNOME Shell session.
+
+| Step | Observed |
+|---|---|
+| Firmware, before any write | `1e71:300e` `2.0.0` (report `0x11 0x01`, `bcdDevice` 0200); `1e71:2021` `1.5.0` (`bcdDevice` 0105). Every other USB device was rejected with nothing opened. |
+| `korictl watch --for 10m` | Exit 0 after 601 telemetry, 562 status and 6 event pushes. |
+| `korictl history --window 15m` | 900 one-second slots, `available_s` 897, ten metrics. |
+| `korictl set cooling --if-revision 1 '{"mode":"fixed","pump":153,"fan":102}'` | `confirmed`, four writes, revision 2. The write's `readback` still showed 255 on both channels, the previous status report. |
+| `korictl status` | `cooling.committed` equal to the program sent, `changed_by.client` `agent-ep006`; the same seven seconds later, past the five-second settle, with no `duty_diverged` event. `telemetry` reported pump 153 at 2,151 RPM and fan 102 at 872 RPM in fixed mode. |
+| The window | Cooling showed "Changed by agent-ep006", the mode "Fixed duty", and once the next report arrived, PWM 153 (60%) and 102 (40%). |
+| Restore with `--if-revision 2` | `confirmed`; `committed` equal to the program read before the session; the hardware back on its curve at 255 and 255 (2,994 and 1,775 RPM). |
+| `korictl set cooling --if-revision 3 '{"mode":"fixed","pump":40,"fan":102}'` | Exit 1, `{"error":"validation","kind":"duty_out_of_range","channel":"pump","value":40,"min":51,"max":255}`; revision stayed 3; pump duty 255 at 2,994 RPM before and 2,982 RPM after. |
+| Lighting and panel | Every lighting channel and the panel stayed at revision 1, set by the daemon: the session wrote cooling only, and restored it before ending. |
+
+### The event log while the panel streams
+
+The log is a ring of 512 events, and the daemon records a display event only
+when the stream changes state: the first failure for each reason, and the first
+frame that lands after one. A frame that lands after a frame that landed records
+nothing, so how long the panel streams does not decide what the ring keeps.
+
+| Run | Frames | Failed transfers | Events recorded while streaming |
+|---|---|---|---|
+| `ten_minutes_of_streaming_leave_the_startup_in_the_log`, fake tree | 600 | 0 | one `display_applied`, the command that started the stream |
+| Owned Kraken, 2026-11-18 from 17:31 CET, 59 minutes | 3,012 | 0 | client connections of the validation windows, then `daemon_stopping`; none per frame |
+| Owned Kraken, 2026-11-19 from 21:48 CET | 2,049 | 0 | 35 events in all, `daemon_started` still first, one `display_applied` |
+| Owned Kraken, 2026-12-02 from 12:52 CET, 88 minutes | 3,766 | 0 | 36 events in all, `daemon_started` still first, one `display_applied`; none per frame |
+
+The first run on the owned Kraken stopped a minute short of an hour and the
+second has no recorded duration, so the third, read with `korictl status` and
+`korictl events` against the installed release `korid` at the epic review,
+is the one that covers an hour of streaming. Fewer frames than seconds is the
+render skip at work: a frame goes out only when its inputs changed.
+
+Whether the panel keeps updating over many hours is not settled here: a freeze
+seen in August after hours of streaming still has no known cause, and only a
+long run on the hardware can show it. It stays an open observation.
+
+### Interface matrix
+
+Monitoring and Settings, each at 920x640 and 1280x720 logical pixels:
+
+| Session | 100% | 200% |
+|---|---|---|
+| Wayland, GNOME Shell 51.1 headless, NVIDIA | pass | pass (2880x1800 virtual monitor) |
+| X11, openbox | pass (rootful Xwayland, NVIDIA) | pass (Xvfb 2880x1800, `Xft.dpi` 192, lavapipe) |
+
+At 200% on X11 the window is sized in device pixels (1840x1280 and 2560x1440).
+Rootful Xwayland cannot host that: it is capped at the host output, 2560x1400.
+By keyboard alone, on both sessions: Tab moves through Monitoring, Cooling,
+Lighting and Settings and wraps, Shift+Tab goes back, Return opens the focused
+screen. Ctrl+1 and Ctrl+, opened Monitoring and Settings in every combination;
+Ctrl+2 and Ctrl+3 were pressed on Wayland and are covered by the same test.
+`docs/screenshots/monitoring.png` was replaced by a window-only capture at the
+1359x969 the AppStream metadata declares, with client-side decorations.
+
+### Findings
+
+1. **A fixed cooling write was always reported `uncertain`**, because
+   `apply_fixed` read `pwmN` before `kraken2023` refreshed it from the device's
+   next status report. Fixed by US-021: the write is confirmed on its mode and
+   the duty is checked once the report has had time to arrive, as a curve
+   already was. Re-observed above.
+2. **Ctrl+, did nothing.** The binding was spelled `ctrl-comma`, and GPUI names
+   the key `,`. Fixed in `crates/app/src/shell.rs`, with a test that types every
+   navigation shortcut.
+3. **The chart legend split "Peak" from its value** at 1280x720. A no-break space
+   does not help, since GPUI 0.2.2 may break before any character that is not a
+   word character; each figure is now its own element that does not wrap.
+4. **The `status` topic pushes once per panel frame**, because
+   `display.frames_sent` changes with every frame. Open: US-022.
+5. **`request_rejected` carries no attribution.** Open: US-023.
+6. **A covered window keeps drawing on X11.** Open: US-024.
+7. For about one status report after another client's cooling write, Cooling
+   shows "Saving. The hardware holds its previous program until this clears.",
+   although the window saved nothing. Recorded, not changed.
+8. At 200% on X11, `xdotool windowsize 920 640` was accepted, which leaves the
+   window 460x320 logical pixels, under its 760x520 minimum: the minimum is
+   enforced in device pixels there. Recorded, not changed.
 
 ## Decision history
 
