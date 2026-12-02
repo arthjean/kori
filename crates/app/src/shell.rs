@@ -88,7 +88,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-1", GoMonitoring, None),
         KeyBinding::new("ctrl-2", GoCooling, None),
         KeyBinding::new("ctrl-3", GoLighting, None),
-        KeyBinding::new("ctrl-comma", GoSettings, None),
+        KeyBinding::new("ctrl-,", GoSettings, None),
         KeyBinding::new("escape", ClosePopover, None),
     ]
 }
@@ -967,6 +967,32 @@ mod tests {
             cx.run_until_parked();
             shell.read_with(cx, |shell, _| {
                 assert_eq!(shell.destination, destination);
+            });
+        }
+    }
+
+    /// Every navigation shortcut reaches its screen when typed as the Linux
+    /// platform names the keys.
+    ///
+    /// GPUI names a key by the character it produces, so the comma key arrives
+    /// as `,`. A binding spelled `ctrl-comma` parsed without complaint and
+    /// matched nothing: Settings had no shortcut, which the visual pass on
+    /// 2026-11-18 found by pressing it.
+    #[gpui::test]
+    fn every_navigation_shortcut_reaches_its_screen(cx: &mut gpui::TestAppContext) {
+        let (shell, cx) = shell(cx);
+        draw(&shell, cx);
+
+        for (keys, destination) in [
+            ("ctrl-2", Destination::Cooling),
+            ("ctrl-3", Destination::Lighting),
+            ("ctrl-,", Destination::Settings),
+            ("ctrl-1", Destination::Monitoring),
+        ] {
+            cx.simulate_keystrokes(keys);
+            cx.run_until_parked();
+            shell.read_with(cx, |shell, _| {
+                assert_eq!(shell.destination, destination, "{keys}");
             });
         }
     }
