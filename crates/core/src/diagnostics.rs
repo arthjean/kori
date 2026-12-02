@@ -112,8 +112,11 @@ pub enum EventKind {
         client: Option<String>,
         detail: String,
     },
+    /// A request the daemon refused, with the connection that sent it, so a
+    /// refused write is attributed like an accepted one.
     RequestRejected {
         error: IpcError,
+        by: Attribution,
     },
     ProfileActivated {
         name: String,
@@ -840,6 +843,7 @@ mod tests {
             1,
             EventKind::RequestRejected {
                 error: IpcError::NoDevice,
+                by: Attribution::Daemon,
             },
         );
         assert_eq!(log.events().next().unwrap().severity, Severity::Warning);

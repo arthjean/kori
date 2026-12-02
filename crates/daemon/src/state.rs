@@ -514,12 +514,13 @@ impl Daemon {
         }
         self.actor = self.attribution(connection);
         let response = self.dispatch(connection, request);
-        self.actor = Attribution::Daemon;
+        let by = std::mem::replace(&mut self.actor, Attribution::Daemon);
         if let Response::Error(error) = &response {
             self.diagnostics.record(
                 crate::now_unix_ms(),
                 EventKind::RequestRejected {
                     error: error.clone(),
+                    by,
                 },
             );
         }

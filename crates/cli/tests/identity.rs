@@ -88,3 +88,37 @@ fn a_name_the_daemon_refuses_is_printed_as_its_refusal() {
     assert_eq!(run.code, 1, "{run:?}");
     assert_eq!(run.document()["error"], "malformed", "{run:?}");
 }
+
+/// A refused write is attributed like an accepted one: the log says which
+/// client tried a duty under the pump floor, not only that someone did.
+#[test]
+fn a_refused_write_names_its_client_in_the_event_log() {
+    let harness = Harness::start("cli-name-refused-write");
+    let run = korictl(
+        harness.socket(),
+        &[
+            "--client",
+            "probe",
+            "set",
+            "cooling",
+            r#"{"mode":"fixed","pump":40,"fan":102}"#,
+        ],
+    );
+    assert_eq!(run.code, 1, "the floor refuses it: {run:?}");
+    assert_eq!(run.document()["error"], "validation", "{run:?}");
+
+    let run = korictl(harness.socket(), &["events", "--limit", "512"]);
+    assert_eq!(run.code, 0, "{run:?}");
+    let page = run.document();
+    let rejected: Vec<&Value> = page["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["event"] == "request_rejected")
+        .collect();
+    assert_eq!(rejected.len(), 1, "{page}");
+    let by = &rejected[0]["by"];
+    assert_eq!(by["origin"], "client", "{by}");
+    assert_eq!(by["client"], "probe", "{by}");
+    assert!(by["pid"].as_i64().unwrap() > 0, "{by}");
+}

@@ -72,7 +72,9 @@ the bump also marks.
 **10.** Gave the protocol what a second client needs, in one bump for the
 whole of the change because no tag has shipped it: a client name in `hello` and
 a connection number in its reply; `status.started_at_unix_ms` and
-`status.clients`; a `by` attribution on every write event; a `seq` on every
+`status.clients`; a `by` attribution on every write event and on
+`request_rejected`, so a refused request names its client as an accepted one
+does; a `seq` on every
 event and the `events` request; the telemetry `history` request; the
 `subscribe` request and the `push` frames it turns a connection into; a
 `revision` and a `changed_by` on `status.cooling`, each `status.lighting`

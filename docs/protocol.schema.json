@@ -1155,7 +1155,11 @@
           "type": "object"
         },
         {
+          "description": "A request the daemon refused, with the connection that sent it, so a\nrefused write is attributed like an accepted one.",
           "properties": {
+            "by": {
+              "$ref": "#/$defs/Attribution"
+            },
             "error": {
               "$ref": "#/$defs/IpcError"
             },
@@ -1166,7 +1170,8 @@
           },
           "required": [
             "event",
-            "error"
+            "error",
+            "by"
           ],
           "type": "object"
         },
