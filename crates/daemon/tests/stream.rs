@@ -12,6 +12,7 @@
 mod common;
 
 use std::io::{BufReader, BufWriter, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use kori_core::client::{Client, DEFAULT_TIMEOUT, Subscription};
@@ -24,6 +25,7 @@ use kori_core::ipc::{
 use kori_core::profile::CoolingProgram;
 use kori_daemon::LcdBackend;
 use kori_hardware_linux::testing::FakeKraken;
+use kori_hardware_linux::usbfs::UsbfsError;
 
 use common::{Harness, Machine, apply, preset};
 
@@ -419,4 +421,101 @@ fn a_stalled_subscriber_is_dropped_and_nobody_else_misses_a_tick() {
         "the reading subscriber got {received} pushes over {ticks} ticks"
     );
     drop(stalled);
+}
+
+/// A healthy panel stream moves `frames_sent` and `last_frame_at_unix_ms` with
+/// every frame. Neither is a change a `status` subscriber waits on, so neither
+/// wakes one; a transfer that fails still does.
+#[test]
+fn a_streaming_panel_pushes_no_status_until_its_stream_changes_state() {
+    let kraken = FakeKraken::new("2.0.0");
+    let bulk = kraken.bulk_recorder();
+    let harness = Harness::start_on(
+        "stream-frame-counters",
+        Machine {
+            lcd: LcdBackend::Link(Box::new(kraken.link())),
+            ..Machine::default()
+        },
+        |_, _| {},
+    );
+    let mut client = harness.client();
+    let mut preset = preset(DisplayMode::DualInfographic);
+    preset.readings[0].metric = kori_core::display::LcdMetric::LiquidTemperature;
+    client.apply_display(preset).unwrap();
+
+    /// Stops the wobble when dropped, so a failed assertion ends the scope
+    /// instead of waiting forever on a thread nobody stops.
+    struct StopOnDrop<'a>(&'a AtomicBool);
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let _stop = StopOnDrop(&stop);
+        // Move the coolant so every tick renders a new picture and sends it.
+        scope.spawn(|| {
+            let mut step = 0u32;
+            while !stop.load(Ordering::SeqCst) {
+                let millidegrees = 25_000 + (step % 400) * 37;
+                harness
+                    .fake
+                    .set_reading(&harness.hwmon, "temp1_input", &millidegrees.to_string());
+                step += 1;
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
+
+        // Once the stream is running, so the subscription starts after the
+        // command and its own status changes.
+        let before = harness
+            .wait_for_status(&mut client, Duration::from_secs(10), |status| {
+                status.display.frames_sent >= 3
+            })
+            .display;
+        let mut subscription = subscribe(&harness, &[Topic::Status, Topic::Telemetry]);
+        let first = subscription.next_push().unwrap();
+        assert!(matches!(first, Push::Status(_)), "{first:?}");
+
+        let mut statuses = Vec::new();
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(5) {
+            if let Push::Status(status) = subscription.next_push().unwrap() {
+                statuses.push(status);
+            }
+        }
+        let during = client.status().unwrap().display;
+        assert!(
+            during.frames_sent >= before.frames_sent + 20,
+            "the panel kept streaming: {} then {} frames",
+            before.frames_sent,
+            during.frames_sent
+        );
+        assert!(during.last_frame_at_unix_ms > before.last_frame_at_unix_ms);
+        assert_eq!(during.failed_transfers, 0);
+        assert!(
+            statuses.is_empty(),
+            "{} status pushes for frame counters alone: {:?}",
+            statuses.len(),
+            statuses
+                .iter()
+                .map(|status| status.display.frames_sent)
+                .collect::<Vec<_>>()
+        );
+
+        // A failed transfer is a change of the stream's state, and is pushed.
+        bulk.fail_with(UsbfsError::PermissionDenied {
+            path: "/dev/bus/usb/001/009".into(),
+        });
+        let Push::Status(failed) =
+            next_matching(&mut subscription, Duration::from_secs(5), |push| {
+                matches!(push, Push::Status(_))
+            })
+        else {
+            unreachable!()
+        };
+        assert!(failed.display.failed_transfers > 0, "{:?}", failed.display);
+    });
 }

@@ -161,7 +161,11 @@ pub fn serve(
         let mut collect = |daemon: &Daemon| {
             let mut reserved = 0;
             let status = (wants(Topic::Status) && ticked).then(|| daemon.status());
-            let status = status.filter(|status| last_status.as_ref() != Some(status));
+            let status = status.filter(|status| {
+                last_status
+                    .as_ref()
+                    .is_none_or(|last| !same_state(last, status))
+            });
             reserved += usize::from(status.is_some());
             let telemetry = telemetry_due.then(|| daemon.telemetry());
             reserved += usize::from(telemetry.is_some());
@@ -238,6 +242,22 @@ pub fn serve(
     }
 }
 
+/// Whether two statuses describe the same state, for the `status` topic.
+///
+/// The panel's frame counters move with every frame a healthy stream sends,
+/// about once a second, so comparing them would push a status per frame and
+/// wake every subscriber for a change nobody waits on. They are left out here
+/// and nowhere else: `status` still reports them, and a pushed status carries
+/// their current value whenever something else changed. What a stream going
+/// wrong looks like, `dropped_frames`, `failed_transfers` and `faulted`, is
+/// still compared.
+fn same_state(last: &DaemonStatus, next: &DaemonStatus) -> bool {
+    let mut next = next.clone();
+    next.display.frames_sent = last.display.frames_sent;
+    next.display.last_frame_at_unix_ms = last.display.last_frame_at_unix_ms;
+    *last == next
+}
+
 /// The reason a push could not be written, in the words the event records.
 fn write_failure(error: &FrameError) -> String {
     match error {
@@ -280,4 +300,66 @@ fn peer_closed(stream: &UnixStream) -> bool {
         ),
         Ok((_, 0))
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use kori_core::ipc::{AccessMode, ConfigState, CoolingState, DisplayState, Revision};
+
+    use super::*;
+
+    fn streaming(frames_sent: u64, last_frame_at_unix_ms: u64) -> DaemonStatus {
+        DaemonStatus {
+            daemon_version: "0.1.0".into(),
+            protocol_version: kori_core::ipc::PROTOCOL_VERSION,
+            started_at_unix_ms: 0,
+            clients: Vec::new(),
+            access: AccessMode::ReadWrite,
+            devices: Vec::new(),
+            active_profile: "Onboard safe".into(),
+            config: ConfigState::Defaults,
+            cooling: CoolingState {
+                committed: None,
+                revision: Revision::initial(),
+            },
+            lighting: Vec::new(),
+            display: DisplayState {
+                panel: None,
+                committed: None,
+                streaming: true,
+                revision: Revision::initial(),
+                faulted: None,
+                dropped_frames: 0,
+                frames_sent,
+                failed_transfers: 0,
+                last_frame_at_unix_ms: Some(last_frame_at_unix_ms),
+                animation_started_at_unix_ms: None,
+            },
+            socket_path: "/run/user/1000/kori/kori.sock".into(),
+        }
+    }
+
+    /// The two frame counters are the only fields left out: each of the three
+    /// that show a stream going wrong still makes a status worth pushing.
+    #[test]
+    fn only_the_frame_counters_are_left_out_of_a_status_change() {
+        let last = streaming(10, 1_000);
+        assert!(same_state(&last, &streaming(11, 2_000)));
+
+        let mut dropped = streaming(11, 2_000);
+        dropped.display.dropped_frames = 1;
+        assert!(!same_state(&last, &dropped), "a dropped frame is pushed");
+
+        let mut failed = streaming(11, 2_000);
+        failed.display.failed_transfers = 1;
+        assert!(!same_state(&last, &failed), "a failed transfer is pushed");
+
+        let mut faulted = streaming(11, 2_000);
+        faulted.display.faulted = Some("the panel stopped answering".into());
+        assert!(!same_state(&last, &faulted), "a fault is pushed");
+
+        let mut stopped = streaming(11, 2_000);
+        stopped.display.streaming = false;
+        assert!(!same_state(&last, &stopped), "a stream stopping is pushed");
+    }
 }

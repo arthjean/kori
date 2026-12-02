@@ -106,6 +106,10 @@ korictl watch --topic events --for 30s           # what happens in the next 30 s
 korictl watch --topic telemetry --interval 5s --for 10m > session.ndjson
 ```
 
+A panel frame alone is not a status change: `frames_sent` and
+`last_frame_at_unix_ms` are left out of the comparison, so a streaming panel
+does not wake a `--topic status` watch. Read them with `korictl status`.
+
 `--count N` exits 0 after N pushes (heartbeats are not counted), `--for` after
 the duration. A watch exits 5 if the daemon shuts down (`closing`) or goes
 silent past a heartbeat. Closing its stdout (`| head -1`) exits 0.

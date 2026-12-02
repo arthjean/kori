@@ -246,6 +246,12 @@ the connection.
 - `topics`: any of `telemetry` (a snapshot every `interval_s` seconds),
   `status` (once right away, then whenever it differs from the last one pushed),
   `events` (every event recorded after the cursor).
+  `display.frames_sent` and `display.last_frame_at_unix_ms` do not count as a
+  difference: they move with every frame a healthy panel stream sends, so
+  counting them would push a status once a second for nothing. A pushed status
+  still carries their current value, and the `status` request always reports
+  them. `display.dropped_frames`, `display.failed_transfers` and
+  `display.faulted` do count, since they are how a stream going wrong shows.
 - `interval_s`: 1 to 60, default 1.
 - `after_seq`: push the events after this sequence number first, so a client
   that reconnects misses nothing the ring still holds.
