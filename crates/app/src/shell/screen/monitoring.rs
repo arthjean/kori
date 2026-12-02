@@ -193,9 +193,9 @@ fn legend_item(
         (Some(value), None) => format(value),
         (None, None) => "--".to_string(),
     };
-    let window = summary.map_or_else(
-        || "No reading in this window".to_string(),
-        |summary| format!("Avg {}  Peak {}", format(summary.avg), format(summary.max)),
+    let window: Vec<String> = summary.map_or_else(
+        || vec!["No reading in this window".to_string()],
+        |summary| window_figures(summary, &format).to_vec(),
     );
     div()
         .flex()
@@ -238,11 +238,32 @@ fn legend_item(
         .child(
             div()
                 .pl(px(20.0))
+                .flex()
+                .flex_wrap()
+                .gap_x(space::SM)
                 .text_size(text::LABEL_SM)
                 .font(numeric_font())
                 .text_color(color::TEXT_MUTED.hsla())
-                .child(window),
+                .children(
+                    window
+                        .into_iter()
+                        .map(|figure| div().whitespace_nowrap().child(figure)),
+                ),
         )
+}
+
+/// The legend's average and peak, each one a unit that never wraps.
+///
+/// At 1280x720 the line used to break after "Peak", leaving the word at the end
+/// of one line and its value at the start of the next. A no-break space does
+/// not prevent that: GPUI 0.2.2 treats every character that is not a word
+/// character as a break opportunity (`text_system/line_wrapper.rs`). Each
+/// figure is therefore its own element, and the row wraps between them.
+fn window_figures(summary: &Summary, format: &impl Fn(f32) -> String) -> [String; 2] {
+    [
+        format!("Avg {}", format(summary.avg)),
+        format!("Peak {}", format(summary.max)),
+    ]
 }
 
 fn legend(items: impl IntoIterator<Item = Div>) -> Div {
@@ -545,6 +566,21 @@ mod tests {
             driver: "kraken2023".to_string(),
             health,
         }
+    }
+
+    #[test]
+    fn the_legend_keeps_each_figure_with_its_label() {
+        let summary = Summary {
+            min: 40.0,
+            avg: 70.9,
+            max: 78.1,
+            last: 50.8,
+            samples: 900,
+        };
+        assert_eq!(
+            window_figures(&summary, &celsius),
+            ["Avg 70.9 \u{00b0}C", "Peak 78.1 \u{00b0}C"]
+        );
     }
 
     #[test]
