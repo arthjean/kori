@@ -12,7 +12,7 @@
     { "id": "EP-004", "title": "A published protocol contract", "status": "DONE", "priority": "P1", "stories_total": 2, "stories_done": 2 },
     { "id": "EP-005", "title": "Idle cost and budgets", "status": "DONE", "priority": "P1", "stories_total": 3, "stories_done": 3 },
     { "id": "EP-006", "title": "Operator validation", "status": "DONE", "priority": "P1", "stories_total": 2, "stories_done": 2 },
-    { "id": "EP-007", "title": "Findings from operator validation", "status": "IN_PROGRESS", "priority": "P0", "stories_total": 4, "stories_done": 0 }
+    { "id": "EP-007", "title": "Findings from operator validation", "status": "DONE", "priority": "P0", "stories_total": 4, "stories_done": 4 }
   ],
   "stories": [
     { "id": "US-001", "title": "CLI scaffold, output contract and read commands", "epic": "EP-001", "status": "DONE", "priority": "P0", "size": "L", "blocked_by": [], "started_at": "2026-11-18", "completed_at": "2026-11-18", "reviewed_at": "2026-11-18" },
@@ -35,9 +35,9 @@
     { "id": "US-018", "title": "A budget script and the CI checks it can run", "epic": "EP-005", "status": "DONE", "priority": "P1", "size": "M", "blocked_by": ["US-003", "US-016"], "started_at": "2026-11-18", "completed_at": "2026-11-18", "reviewed_at": "2026-11-18" },
     { "id": "US-019", "title": "Validate assumption: a hidden window draws nothing", "epic": "EP-006", "status": "DONE", "priority": "P1", "size": "S", "blocked_by": ["US-013"], "started_at": "2026-11-18", "completed_at": "2026-11-18", "reviewed_at": "2026-12-02" },
     { "id": "US-020", "title": "Hardware and interface validation on the owned Kraken", "epic": "EP-006", "status": "DONE", "priority": "P1", "size": "M", "blocked_by": ["US-013", "US-017", "US-018", "US-021"], "started_at": "2026-11-18", "completed_at": "2026-12-02", "reviewed_at": "2026-12-02" },
-    { "id": "US-021", "title": "A fixed cooling write is confirmed once the device reports it", "epic": "EP-007", "status": "IN_REVIEW", "priority": "P0", "size": "S", "blocked_by": [], "started_at": "2026-11-18", "completed_at": null, "reviewed_at": null },
-    { "id": "US-022", "title": "The panel's frame counters do not trigger a status push", "epic": "EP-007", "status": "TODO", "priority": "P1", "size": "S", "blocked_by": [], "started_at": null, "completed_at": null, "reviewed_at": null },
-    { "id": "US-023", "title": "A refused request names its client", "epic": "EP-007", "status": "TODO", "priority": "P2", "size": "XS", "blocked_by": [], "started_at": null, "completed_at": null, "reviewed_at": null },
-    { "id": "US-024", "title": "A covered window on X11 stops drawing", "epic": "EP-007", "status": "TODO", "priority": "P2", "size": "S", "blocked_by": [], "started_at": null, "completed_at": null, "reviewed_at": null }
+    { "id": "US-021", "title": "A fixed cooling write is confirmed once the device reports it", "epic": "EP-007", "status": "DONE", "priority": "P0", "size": "S", "blocked_by": [], "started_at": "2026-11-18", "completed_at": "2026-12-02", "reviewed_at": "2026-12-02" },
+    { "id": "US-022", "title": "The panel's frame counters do not trigger a status push", "epic": "EP-007", "status": "DONE", "priority": "P1", "size": "S", "blocked_by": [], "started_at": "2026-12-02", "completed_at": "2026-12-02", "reviewed_at": "2026-12-02" },
+    { "id": "US-023", "title": "A refused request names its client", "epic": "EP-007", "status": "DONE", "priority": "P2", "size": "XS", "blocked_by": [], "started_at": "2026-12-02", "completed_at": "2026-12-02", "reviewed_at": "2026-12-02" },
+    { "id": "US-024", "title": "A covered window on X11 stops drawing", "epic": "EP-007", "status": "DONE", "priority": "P2", "size": "S", "blocked_by": [], "started_at": "2026-12-02", "completed_at": "2026-12-02", "reviewed_at": "2026-12-02" }
   ]
 }
