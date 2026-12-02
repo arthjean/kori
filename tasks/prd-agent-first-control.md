@@ -6,6 +6,10 @@
 | Version | Date | Author | Summary |
 |---------|------|--------|---------|
 | 1.0 | 2026-11-18 | Arthur Jean | Initial draft |
+| 1.1 | 2026-11-18 | Arthur Jean | EP-007 from the first US-020 session; US-020 waits on US-021 |
+| 1.2 | 2026-11-18 | Arthur Jean | US-021 confirms a fixed write the way a curve is confirmed, since waiting inside the write would hold the state lock |
+| 1.3 | 2026-11-18 | Arthur Jean | US-024 from US-019: a covered window keeps drawing on X11 |
+| 1.4 | 2026-11-19 | Arthur Jean | US-020 proves the event ring by frame count instead of a 24-hour run; the long-run panel freeze stays an observation |
 
 ## Problem Statement
 
@@ -40,7 +44,7 @@ Key decisions: keep NDJSON rather than migrate to Varlink or JSON-RPC (the serde
 |------|---------------|----------------|
 | An agent can read, record and control through `korictl` alone | 100% of protocol requests reachable from `korictl`; 0 hand-written socket code in agent workflows | Agent sessions run with the window closed by default |
 | The window holds no telemetry history | 0 history buffers in `crates/app`; chart fed by `history` | Unchanged |
-| Startup events survive in the event log | Startup events present after 24 h of panel streaming | Unchanged with 1 window and 1 agent connected |
+| Startup events survive in the event log | No event recorded per panel frame, so the startup events stay however long the panel streams | Unchanged with 1 window and 1 agent connected |
 | Daemon idle wakeups | At most 6 per second with no client and no panel stream | Unchanged |
 | Window idle cost (release) | CPU at most 1.0% of one core, `RssAnon` at most 81.3 MiB | CPU at most 0.5% with a screen other than Monitoring shown |
 | Protocol is discoverable | `docs/protocol.schema.json` committed and checked by a test | Schema covers every later protocol version |
@@ -491,18 +495,81 @@ The claims only a person at the machine can prove: what a hidden window costs, w
 
 **Priority:** P1
 **Size:** M (3 pts)
-**Dependencies:** Blocked by US-013, US-017, US-018
+**Dependencies:** Blocked by US-013, US-017, US-018, US-021
 
 **Acceptance Criteria:**
 - [ ] The firmware of both devices is recorded before any write, and the session stays inside the allowlist
 - [ ] An agent session using only `korictl` reads status, records 10 minutes with `watch`, reads `history`, applies a fixed cooling program with `--if-revision`, verifies it with `status`, and restores the previous program
 - [ ] The window, open during that session, shows the agent's change with the agent's client name
-- [ ] After 24 hours of panel streaming, `korictl events` still returns the startup events, and `status.display.frames_sent` matches the panel having updated
+- [ ] A streaming panel records no event per frame, so `korictl events` keeps returning the startup events: `ten_minutes_of_streaming_leave_the_startup_in_the_log` proves it on a fake tree (600 frames, one display event), and on the owned Kraken a streaming run of at least an hour shows `status.display.frames_sent` growing with `failed_transfers` at 0 and no event per frame. Whether the panel keeps updating over many hours is the open panel-freeze question, recorded as an observation rather than proven here
 - [ ] `scripts/budgets.sh` passes on the machine and its output is committed in `docs/from-source.md`
 - [ ] Monitoring and Settings pass the interface matrix: Wayland and X11, 920x640 and 1280x720, 100% and 200% scale, keyboard alone
 - [ ] `docs/screenshots/monitoring.png` is replaced by a capture of the new screen at the size the AppStream metadata declares, and no capture shows a removed chart
 - [ ] Given a pump duty under the floor is sent with `korictl set cooling`, then the daemon refuses it and the pump speed read from the hardware does not change
 - [ ] Given the session ends for any reason, then the cooling program, the lighting and the panel preset in place before it are restored
+
+---
+
+### EP-007: Findings from operator validation
+
+What the US-020 sessions on the owned Kraken and the US-019 measurements found on 2026-11-18, recorded in `docs/from-source.md` under "Operator validation".
+
+**Definition of Done:** each finding is fixed, proven by a test on a fake tree and re-observed on the owned Kraken, and the affected US-020 step is run again.
+
+#### US-021: A fixed cooling write is confirmed once the device reports it
+**Description:** As an agent or the operator, I want a fixed cooling program the hardware applied to be reported `confirmed` and committed so that `status` verifies the write and the event log records no false error.
+
+**Priority:** P0
+**Size:** S (2 pts)
+**Dependencies:** None
+
+**Acceptance Criteria:**
+- [ ] A fixed write is confirmed on its mode, and its duty is checked against `pwmN` once a status report has had time to carry it (`REPORT_SETTLE_MS`, shared with the curve check), instead of the read made right after the write. Waiting inside the write was rejected: the write runs under the daemon's state lock, and a wait of up to one report would stall the ticker and the panel stream (Risk 1)
+- [ ] The two attribute writes, their order and their count are unchanged; this story lifts the `control.rs` restriction in "Files NOT to Modify" for the fixed-write readback alone
+- [ ] Given a fake tree whose `pwmN` follows a write one report late, then the reply is `confirmed` and `status.cooling.committed` equals the program sent
+- [ ] Given a fake tree whose `pwmN` never reaches the written duty, then once settled the channel leaves `committed` and a `duty_diverged` event is recorded, as a diverged curve is
+- [ ] On the owned Kraken, `korictl set cooling '{"mode":"fixed","pump":153,"fan":102}'` replies `confirmed`, `status.cooling.committed` equals the program, and the previous program is restored
+
+#### US-022: The panel's frame counters do not trigger a status push
+**Description:** As an agent waiting with `korictl watch --topic status`, I want a status push only when the state changed so that a streaming panel does not wake every subscriber once a second.
+
+**Priority:** P1
+**Size:** S (2 pts)
+**Dependencies:** None
+
+**Acceptance Criteria:**
+- [ ] A status that differs from the last one pushed only in `display.frames_sent` and `display.last_frame_at_unix_ms` is not pushed; `korictl status` still reports both
+- [ ] A change in `display.dropped_frames`, `display.failed_transfers` or `display.faulted` is still pushed
+- [ ] A socket test with a streaming fake panel and no other change counts zero status pushes over 5 seconds after the initial one
+- [ ] `docs/protocol.md` states which fields do not trigger a push, and `docs/agent-guide.md` keeps `watch --topic status --count 1` as the way to wait for a change
+- [ ] The window's CPU share on Monitoring with the panel streaming is measured again and recorded in `docs/from-source.md`
+
+#### US-023: A refused request names its client
+**Description:** As the operator, I want a refused request attributed like an accepted one so that the event log says which client tried a write the daemon refused.
+
+**Priority:** P2
+**Size:** XS (1 pt)
+**Dependencies:** None
+
+**Acceptance Criteria:**
+- [ ] `request_rejected` carries the same `by` attribution as `program_applied`
+- [ ] `docs/protocol.schema.json` is regenerated and `docs/schema-history.md` records the change under the rule in Technical Considerations
+- [ ] Given `korictl --client probe set cooling '{"mode":"fixed","pump":40,"fan":102}'` against a daemon on a fake tree, then `korictl events` returns a `request_rejected` whose `by.client` is `probe`
+
+#### US-024: A covered window on X11 stops drawing
+**Description:** As the operator, I want a window hidden behind another one on X11 to cost what a minimized one costs so that leaving Kori open behind other work is free on every session type.
+
+**Priority:** P2
+**Size:** S (2 pts)
+**Dependencies:** None
+
+US-019 measured the release window over 300 seconds per state on 2026-11-18: on X11 (rootful Xwayland, openbox and picom) it used 0.353% of one core fully covered against 0.023% minimized, so the assumption that a hidden window draws nothing fails there; on Wayland (GNOME Shell 51.1) covered and minimized both measured 0.023%.
+
+**Acceptance Criteria:**
+- [ ] When the window is not the active window, as reported by `observe_window_activation`, the window repaints for new samples at a reduced cadence rather than every second, and returns to every second when it is activated again
+- [ ] A visible but inactive window still shows a reading no older than the reduced cadence, and the chart is redrawn in full on activation
+- [ ] The cadence is a theme or shell constant, covered by a test that drives activation and counts repaint requests
+- [ ] The X11 covered measurement from US-019 is repeated and recorded in `docs/from-source.md`, at most 0.2% of one core
 
 ---
 
@@ -565,7 +632,7 @@ The claims only a person at the machine can prove: what a hidden window costs, w
 | # | Risk | Probability | Impact | Mitigation |
 |---|------|------------|--------|------------|
 | 1 | A subscriber blocks the state lock and delays a hardware write or a panel frame | Med | High | Pushes are written by the subscriber's own thread outside the lock, with a bounded queue and a 2 s write timeout; a test stalls a reader and asserts no missed tick (US-007) |
-| 2 | Removing the per-frame display event hides a frozen panel | Low | High | Fault and recovery transitions stay recorded; `status.display` gains frame and failure counters; validated over 24 h in US-020 |
+| 2 | Removing the per-frame display event hides a frozen panel | Low | High | Fault and recovery transitions stay recorded; `status.display` gains frame and failure counters; validated over an hour of streaming on the owned Kraken in US-020; a freeze after many hours stays an open observation |
 | 3 | An agent steered by hostile input writes to the hardware | Med | Med | Safety floors are enforced in the daemon; every write is attributed; write commands share a prefix so a permission rule can require approval; cooling and lighting already enforce a minimum interval between writes |
 | 4 | `schemars` output is wrong for nested tagged enums | Med | Low | Every example frame is validated against the schema in a test; a hand-written schema fragment replaces a derive that fails (US-014) |
 | 5 | Moving history changes what the chart shows | Med | Low | The slot rule reuses the "section timestamp advanced" rule from `crates/app/src/metrics.rs`; a test feeds both a recorded snapshot sequence |
@@ -593,7 +660,7 @@ What this version explicitly does NOT include:
 
 ## Files NOT to Modify
 
-- `crates/hardware-linux/src/control.rs`, `rgb.rs`, `lcd.rs`: the only modules that write to hardware. No story adds a write path, and `LcdLink::send_frame` keeps its three frame rules.
+- `crates/hardware-linux/src/control.rs`, `rgb.rs`, `lcd.rs`: the only modules that write to hardware. No story adds a write path, and `LcdLink::send_frame` keeps its three frame rules. US-021 alone changes how `control.rs` confirms a fixed write, not what it writes.
 - `crates/hardware-linux/src/gates.rs`, `rgb::VALIDATED_FIRMWARE`, `lcd::VALIDATED_FIRMWARE`: filled only from an operator-watched write probe.
 - `crates/hardware-linux/src/usbfs.rs` and `hid.rs`: `Usbfs::claim` must keep refusing a driver-held interface; timeouts and poll intervals stay as measured.
 - `ALLOWLIST` in `crates/core/src/lib.rs`: extended only with capability evidence from real hardware.
@@ -628,7 +695,7 @@ Frame as questions for engineering input, not mandates:
 |--------|-------------------|--------|-----------|-------------|
 | Protocol requests reachable from a shipped CLI | 0 of 12 | 100% of protocol 10 requests | Month-1 | `korictl describe` compared with the request enum in a test |
 | `korid` wakeups per second, no client, no panel stream | about 114 (debug build, window connected, panel streaming, 2026-11-18) | at most 6 | Month-1 | The idle test in `cargo test`; `scripts/budgets.sh` |
-| Share of the event ring taken by `display_applied` | 91% (421 of 462) | under 5% after 24 h of streaming | Month-1 | `korictl events` in US-020 |
+| Share of the event ring taken by `display_applied` | 91% (421 of 462) | one event per change of the stream's state, none per frame | Month-1 | `ten_minutes_of_streaming_leave_the_startup_in_the_log`; `korictl events` in US-020 |
 | Telemetry history available to a new client | 0 s | 15 min at 1 s and 24 h at 1 min | Month-1 | `korictl history` after 24 h of uptime |
 | History buffers held by the window | 8 series of about 900 points | 0 | Month-1 | Code review of `crates/app`; `metrics.rs` histories deleted |
 | Window CPU at idle (release) | 1.10% (documented); 6.7% in a debug session | at most 1.0% on Monitoring, at most 0.5% elsewhere | Month-1 / Month-6 | `scripts/budgets.sh` |
