@@ -67,6 +67,17 @@ pub(crate) mod visible;
 /// missing for longer than it takes to record it.
 pub const HISTORY_REFRESH: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How often a window that is not the active one repaints for new samples.
+///
+/// A compositor does not tell an application that its window is covered, and
+/// on X11 a covered window that kept repainting every second cost 0.353% of a
+/// core against 0.023% minimized (US-019, 2026-11-18). Activation is the one
+/// signal every session type gives, so an inactive window holds its sample
+/// repaints and paints the newest state once per this interval: a window left
+/// visible beside other work still shows a reading no older than this. Five
+/// seconds is the width of a chart point, so the chart loses nothing.
+pub const INACTIVE_REPAINT: std::time::Duration = std::time::Duration::from_secs(5);
+
 actions!(
     shell,
     [
@@ -195,6 +206,14 @@ pub struct Shell {
     picture_version: u64,
     /// The key of the frame last painted.
     painted: Option<Visible>,
+    /// Whether the window is the active one, as the platform last reported.
+    active: bool,
+    /// Set while inactive when a sample changed what the screen shows, and
+    /// cleared by the repaint [`INACTIVE_REPAINT`] paces.
+    held: bool,
+    /// The generation of the timer pacing those repaints. Activation takes a
+    /// new one, which leaves the old timer firing into nothing.
+    inactive_watch: u64,
     /// Wall clock of the last refresh, used to age every reading.
     now_unix_ms: u64,
 }
@@ -226,6 +245,13 @@ impl Shell {
         // is asked for from the start.
         cx.defer_in(window, |shell, _, cx| shell.watch_history(cx));
 
+        // An inactive window repaints for samples on a slower cadence. The
+        // observer is kept for the window's lifetime, which is the shell's.
+        cx.observe_window_activation(window, |shell, window, cx| {
+            shell.set_active(window.is_window_active(), cx);
+        })
+        .detach();
+
         let mut rows = Disclosure::default();
         // The panel opens first: it is the row with something to look at, and a
         // screen where every row is shut hides the editor the last arrangement
@@ -256,6 +282,9 @@ impl Shell {
             link_identity: None,
             picture_version: 0,
             painted: None,
+            active: true,
+            held: false,
+            inactive_watch: 0,
             now_unix_ms: now_unix_ms(),
         }
     }
@@ -344,8 +373,48 @@ impl Shell {
         changed |= self.flush_writes();
 
         if changed || self.painted.as_ref() != Some(&self.visible()) {
-            cx.notify();
+            if self.active {
+                cx.notify();
+            } else {
+                self.held = true;
+            }
         }
+    }
+
+    /// Follow the window's activation.
+    ///
+    /// Losing it starts the timer that paints held samples every
+    /// [`INACTIVE_REPAINT`]. Regaining it stops that timer and repaints at
+    /// once, whole, so the chart and every reading are current the moment the
+    /// operator looks back.
+    fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        if active == self.active {
+            return;
+        }
+        self.active = active;
+        self.inactive_watch = self.inactive_watch.wrapping_add(1);
+        if active {
+            self.held = false;
+            cx.notify();
+            return;
+        }
+        let generation = self.inactive_watch;
+        cx.spawn(async move |shell, cx| {
+            loop {
+                cx.background_executor().timer(INACTIVE_REPAINT).await;
+                let watching = shell.update(cx, |shell, cx| {
+                    let watching = shell.inactive_watch == generation && !shell.active;
+                    if watching && std::mem::take(&mut shell.held) {
+                        cx.notify();
+                    }
+                    watching
+                });
+                if !matches!(watching, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     /// Ask the daemon for the chart's points.
@@ -1809,6 +1878,118 @@ mod tests {
             shell.absorb(Some(link), None, None, cx);
         });
         assert_eq!(count.get(), 1);
+    }
+
+    // ---- US-024: an inactive window repaints on a slower cadence ------------
+
+    /// A window that is not the active one paints held samples once per
+    /// [`INACTIVE_REPAINT`] instead of once per sample, and repaints at once
+    /// when it is activated again.
+    ///
+    /// Counted on Settings, whose only sample-driven change is the status the
+    /// test sends: Monitoring also repaints for each history answer, on a timer
+    /// of its own, which would make the count depend on the worker thread.
+    #[gpui::test]
+    fn an_inactive_window_repaints_for_samples_at_the_reduced_cadence(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (shell, cx) = idle_shell(cx);
+        // The test platform opens a window without making it the active one.
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        let mut link = fresh_link();
+        shell.update(cx, |shell, cx| {
+            shell.go(Destination::Settings, cx);
+            shell.absorb(Some(link.clone()), None, None, cx);
+        });
+        settle_frame(&shell, cx);
+        let count = repaints(&shell, cx);
+        let mut version = 0;
+        let mut sample = |link: &mut LinkState,
+                          shell: &gpui::Entity<Shell>,
+                          cx: &mut gpui::VisualTestContext| {
+            version += 1;
+            *link = with_status(link, |status| {
+                status.daemon_version = format!("9.9.{version}")
+            });
+            let next = link.clone();
+            shell.update(cx, |shell, cx| shell.absorb(Some(next), None, None, cx));
+        };
+
+        // Active: every sample that changes the screen repaints it.
+        sample(&mut link, &shell, cx);
+        assert_eq!(count.get(), 1, "an active window repaints each sample");
+
+        cx.deactivate_window();
+        cx.run_until_parked();
+        assert!(!shell.read_with(cx, |shell, _| shell.active));
+        let base = count.get();
+
+        // Inactive: four samples, one a second, ask for nothing.
+        for _ in 0..4 {
+            sample(&mut link, &shell, cx);
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+        }
+        assert_eq!(count.get(), base, "an inactive window repainted a sample");
+
+        // The cadence paints the newest state, once.
+        cx.executor().advance_clock(INACTIVE_REPAINT);
+        cx.run_until_parked();
+        assert_eq!(count.get(), base + 1, "the held samples were painted");
+        draw(&shell, cx);
+        cx.run_until_parked();
+        let painted = shell.read_with(cx, |shell, _| shell.painted == Some(shell.visible()));
+        assert!(painted, "the paced repaint shows the latest sample");
+
+        // Nothing held, nothing painted.
+        cx.executor().advance_clock(INACTIVE_REPAINT);
+        cx.run_until_parked();
+        assert_eq!(count.get(), base + 1, "an empty cadence repainted");
+
+        // Activation repaints at once, without waiting for the cadence.
+        sample(&mut link, &shell, cx);
+        assert_eq!(count.get(), base + 1);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        assert!(shell.read_with(cx, |shell, _| shell.active));
+        assert_eq!(count.get(), base + 2, "activation repaints the window");
+
+        // Every sample repaints again, and the old timer fires into nothing.
+        sample(&mut link, &shell, cx);
+        assert_eq!(count.get(), base + 3);
+        cx.executor().advance_clock(INACTIVE_REPAINT * 2);
+        cx.run_until_parked();
+        assert_eq!(
+            count.get(),
+            base + 3,
+            "the inactive timer outlived activation"
+        );
+    }
+
+    /// On Monitoring, activation repaints the whole window, chart included,
+    /// even when no sample arrived while it was inactive.
+    #[gpui::test]
+    fn activating_monitoring_redraws_it_in_full(cx: &mut gpui::TestAppContext) {
+        let (shell, cx) = idle_shell(cx);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        settle_frame(&shell, cx);
+        cx.deactivate_window();
+        cx.run_until_parked();
+        assert_eq!(
+            shell.read_with(cx, |shell, _| shell.destination),
+            Destination::Monitoring
+        );
+
+        let count = repaints(&shell, cx);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        assert!(count.get() >= 1, "activation did not repaint Monitoring");
+        draw(&shell, cx);
+        cx.run_until_parked();
+        let painted = shell.read_with(cx, |shell, _| shell.painted == Some(shell.visible()));
+        assert!(painted, "the frame after activation is the current one");
     }
 
     /// Cooling shows the Kraken and nothing about the GPU.
