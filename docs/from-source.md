@@ -509,16 +509,67 @@ Ctrl+2 and Ctrl+3 were pressed on Wayland and are covered by the same test.
 3. **The chart legend split "Peak" from its value** at 1280x720. A no-break space
    does not help, since GPUI 0.2.2 may break before any character that is not a
    word character; each figure is now its own element that does not wrap.
-4. **The `status` topic pushes once per panel frame**, because
-   `display.frames_sent` changes with every frame. Open: US-022.
-5. **`request_rejected` carries no attribution.** Open: US-023.
-6. **A covered window keeps drawing on X11.** Open: US-024.
+4. **The `status` topic pushed once per panel frame**, because
+   `display.frames_sent` changes with every frame. Fixed by US-022: the two
+   frame counters are left out of the comparison that decides a status push,
+   and a failed transfer or a fault is still pushed. Re-observed below.
+5. **`request_rejected` carried no attribution.** Fixed by US-023: it carries
+   the same `by` as `program_applied`, so the log names the client whose
+   request was refused.
+6. **A covered window kept drawing on X11.** Addressed by US-024: a window
+   that is not the active one holds its sample repaints and paints the newest
+   state every `INACTIVE_REPAINT` (5 s, `crates/app/src/shell.rs`), and
+   repaints in full when it is activated again. Re-observed below.
 7. For about one status report after another client's cooling write, Cooling
    shows "Saving. The hardware holds its previous program until this clears.",
    although the window saved nothing. Recorded, not changed.
 8. At 200% on X11, `xdotool windowsize 920 640` was accepted, which leaves the
    window 460x320 logical pixels, under its 760x520 minimum: the minimum is
    enforced in device pixels there. Recorded, not changed.
+
+### Findings re-observed on the owned Kraken
+
+Recorded on 2026-12-02 for EP-007, against `korid`, `kori` and `korictl`
+built in release from the working tree that fixes US-022, US-023 and US-024,
+with that `korid` installed as the user service. Firmware read from sysfs
+before the daemon restarted: `1e71:300e` `bcdDevice` 0200 (2.0.0) and
+`1e71:2021` `bcdDevice` 0105 (1.5.0). The session wrote nothing: the restart
+restored the committed curve and preset, and every domain ended at revision 1,
+set by the daemon.
+
+| Finding | Observed |
+|---|---|
+| 4, US-022 | `korictl --client agent-ep007 watch --topic status --for 60s` exited 0 with one status push, the initial one, and six heartbeats, while `display.frames_sent` went from 8 to 62 with no failed transfer. |
+| 5, US-023 | `korictl --client agent-ep007 set cooling '{"mode":"fixed","pump":40,"fan":102}'` exited 1 with `duty_out_of_range`. `korictl events` then held a `request_rejected` whose `by` was `{"origin":"client","client":"agent-ep007",...}`. Cooling stayed at revision 1, pump duty 255 at 2,943 RPM before and after. |
+| 6, US-024 | Below. |
+
+The window's CPU share, measured as in "A hidden window draws nothing": 300
+seconds per state, release `kori` at 920x640 on Monitoring, panel streaming
+(249 to 285 frames per window of 300 seconds), the window the only one
+connected. X11 is openbox 3.6.1 with picom v13 (`xrender` backend, the `glx`
+one refused by the driver) on rootful Xwayland at 1600x1000; covered is an
+`xmessage` of 1600x1000 placed above the window and holding the focus, checked
+with `_NET_CLIENT_LIST_STACKING` and `_NET_ACTIVE_WINDOW`. Wayland is GNOME
+Shell 51.1 headless on its own session bus. Its screenshot interface refuses an
+unlisted caller, so that window was not captured; it opens on Monitoring and
+received no input.
+
+| Session | State | Before EP-007 (2026-11-18) | After (2026-12-02) | Load average |
+|---|---|---|---|---|
+| X11 | Visible on Monitoring | 0.320% | 0.297% | 1.61 |
+| X11 | Fully covered | 0.353% | 0.120% | 0.16 |
+| X11 | Minimized | 0.023% | 0.017% | 0.15 |
+| Wayland | Visible on Monitoring | 0.373% | 0.390% | 2.45 |
+
+A covered window on X11 now costs a third of what it did, under the 0.2%
+ceiling: it is inactive there, so it paints once per `INACTIVE_REPAINT` instead
+of once per sample. It still costs more than a minimized one, which paints
+nothing. A visible window on Monitoring moved within the spread of one run:
+it repaints for every telemetry sample, and the status push US-022 removed
+arrived on the same tick as that sample, so the window lost a frame to decode,
+not a repaint.
+The gain of US-022 is for subscribers waiting on `--topic status`, which a
+streaming panel no longer wakes.
 
 ## Decision history
 
