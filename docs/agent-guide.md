@@ -81,7 +81,12 @@ korictl status | jq '.cooling | {committed, revision, changed_by}'
 
 The write landed when `committed` is what you sent, `revision` moved past the
 one you read, and `changed_by.client` is your name. For cooling, `telemetry`
-then shows the duty the hardware reports (`.kraken.pump.duty`).
+then shows the duty the hardware reports (`.kraken.pump.duty`). The device
+reports it in a periodic status report, so right after a fixed write it can
+still show the previous duty, in the write's `readback` too; read it again a few
+seconds later. The daemon makes the same check five seconds after the write and,
+when the device still disagrees, drops the program from `committed` and records
+a `duty_diverged` event.
 
 The daemon enforces the safety floors itself: a pump duty under 51 of 255, a
 curve that decreases, a lighting channel the controller does not have are

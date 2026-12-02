@@ -34,14 +34,16 @@ use kori_hardware_linux::SysfsRoot;
 use kori_hardware_linux::control::{Applied, ChannelSnapshot, CoolingControl, WriteFailure};
 use kori_hardware_linux::hwmon::KrakenHwmon;
 
-/// How long a curve is left alone before its committed shape is checked against
-/// what the device reports it is running.
+/// How long a committed program is left alone before the duty it should
+/// produce is checked against what the device reports it is running.
 ///
 /// The duty in `pwmN` is the firmware's own reported value, refreshed from its
 /// periodic status report rather than echoed from the last write, so it lags a
 /// write by up to one report. Checking sooner would read the previous program
-/// and call a correct write a divergence.
-const CURVE_SETTLE_MS: u64 = 5_000;
+/// and call a correct write a divergence. This holds for a fixed duty as much
+/// as for a curve: on the owned Kraken a fixed write of 153 read back as 255
+/// at once and as 153 three seconds later.
+const REPORT_SETTLE_MS: u64 = 5_000;
 
 /// How far the reported duty may sit from the committed curve before the curve
 /// is treated as not actually running.
@@ -52,6 +54,12 @@ const CURVE_SETTLE_MS: u64 = 5_000;
 /// apart, so the neighboring points are accepted too; this covers the rounding
 /// on top of that.
 const CURVE_DUTY_TOLERANCE: u8 = 3;
+
+/// How far the reported duty may sit from a committed fixed duty.
+///
+/// The driver stores duty as a percentage and converts both ways, so a value
+/// written as 0-255 comes back up to two steps away with nothing else involved.
+const FIXED_DUTY_TOLERANCE: u8 = 2;
 
 /// What one channel was last told to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +93,14 @@ struct Commit {
 pub struct CurveDivergence {
     pub channel: Channel,
     pub liquid_temperature_mc: i32,
+    pub expected: u8,
+    pub reported: u8,
+}
+
+/// A committed fixed duty the device turned out not to be running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DutyDivergence {
+    pub channel: Channel,
     pub expected: u8,
     pub reported: u8,
 }
@@ -374,7 +390,7 @@ impl CoolingExecutor {
             let Target::Curve(curve) = &commit.target else {
                 continue;
             };
-            if now_unix_ms.saturating_sub(commit.at_unix_ms) < CURVE_SETTLE_MS {
+            if now_unix_ms.saturating_sub(commit.at_unix_ms) < REPORT_SETTLE_MS {
                 continue;
             }
             let entry = kraken.channel(*channel);
@@ -393,6 +409,51 @@ impl CoolingExecutor {
             diverged.push(CurveDivergence {
                 channel: *channel,
                 liquid_temperature_mc: (liquid_c * 1_000.0).round() as i32,
+                expected,
+                reported,
+            });
+        }
+
+        for divergence in &diverged {
+            self.uncommit(divergence.channel);
+        }
+        diverged
+    }
+
+    /// Check every committed fixed duty against the duty the device reports.
+    ///
+    /// `apply_fixed` confirms a write on its mode alone, because `pwmN` still
+    /// carries the previous status report when the write returns. Once
+    /// [`REPORT_SETTLE_MS`] has passed a report has carried the new duty, so a
+    /// reported duty outside the driver's rounding is the device contradicting
+    /// the commit. The channel is uncommitted, exactly as a diverged curve is.
+    pub fn verify_fixed(
+        &mut self,
+        kraken: &KrakenTelemetry,
+        now_unix_ms: u64,
+    ) -> Vec<DutyDivergence> {
+        let mut diverged = Vec::new();
+        for (channel, commit) in &self.committed {
+            let Target::Fixed(expected) = commit.target else {
+                continue;
+            };
+            if now_unix_ms.saturating_sub(commit.at_unix_ms) < REPORT_SETTLE_MS {
+                continue;
+            }
+            let entry = kraken.channel(*channel);
+            if entry.mode.copied() != Some(PwmMode::Fixed) {
+                // Out of direct mode altogether, which `already_applied`
+                // catches and rewrites on its own.
+                continue;
+            }
+            let Some(reported) = entry.duty.copied() else {
+                continue;
+            };
+            if reported.abs_diff(expected) <= FIXED_DUTY_TOLERANCE {
+                continue;
+            }
+            diverged.push(DutyDivergence {
+                channel: *channel,
                 expected,
                 reported,
             });
@@ -427,7 +488,7 @@ impl CoolingExecutor {
 
         let duty = control.hwmon().duty(channel).copied();
         if let Target::Fixed(expected) = target
-            && duty != Some(*expected)
+            && !self.reports_fixed_duty(channel, *expected, duty)
         {
             return None;
         }
@@ -436,6 +497,20 @@ impl CoolingExecutor {
         entry.mode = Some(mode);
         entry.duty = duty;
         Some(entry)
+    }
+
+    /// Whether a reported duty is consistent with the fixed duty committed on
+    /// `channel`.
+    ///
+    /// Inside [`REPORT_SETTLE_MS`] of the commit the report may still predate
+    /// the write, so the record is trusted, as it is for a curve. Past it the
+    /// reported duty has to agree within the driver's rounding.
+    fn reports_fixed_duty(&self, channel: Channel, expected: u8, reported: Option<u8>) -> bool {
+        let settling = self.committed.get(&channel).is_some_and(|commit| {
+            crate::now_unix_ms().saturating_sub(commit.at_unix_ms) < REPORT_SETTLE_MS
+        });
+        settling
+            || reported.is_some_and(|reported| reported.abs_diff(expected) <= FIXED_DUTY_TOLERANCE)
     }
 
     /// Undo a failed transaction and report what could be proven afterwards.
@@ -713,7 +788,7 @@ mod tests {
         );
 
         let running = kraken_running(30.0, 140, 140);
-        let settled = crate::now_unix_ms() + CURVE_SETTLE_MS + 1_000;
+        let settled = crate::now_unix_ms() + REPORT_SETTLE_MS + 1_000;
 
         // Nothing is concluded before the device has had a report to answer in.
         assert!(
@@ -753,7 +828,7 @@ mod tests {
             },
         );
 
-        let settled = crate::now_unix_ms() + CURVE_SETTLE_MS + 1_000;
+        let settled = crate::now_unix_ms() + REPORT_SETTLE_MS + 1_000;
         // 140 is exactly what this curve commands at 30 C.
         assert_eq!(curve.duty_at(30.0), Some(140));
         assert!(
@@ -770,6 +845,121 @@ mod tests {
                 .is_empty()
         );
         assert!(executor.committed_target(Channel::Pump).is_some());
+    }
+
+    fn kraken_fixed(pump_duty: u8, fan_duty: u8) -> KrakenTelemetry {
+        let mut kraken = kraken_running(30.0, pump_duty, fan_duty);
+        for channel in [&mut kraken.pump, &mut kraken.fan] {
+            channel.mode = kori_core::telemetry::Reading::valid(PwmMode::Fixed);
+        }
+        kraken
+    }
+
+    /// Put `pwmN` back on the duty the device's last status report carried,
+    /// which is what `kraken2023` shows right after a fixed write.
+    fn report_previous_duty(executor: &CoolingExecutor, pump: u8, fan: u8) {
+        let control = executor.control.as_ref().unwrap();
+        std::fs::write(control.hwmon().attribute("pwm1"), pump.to_string()).unwrap();
+        std::fs::write(control.hwmon().attribute("pwm2"), fan.to_string()).unwrap();
+    }
+
+    /// The failure as it presented on the owned Kraken on 2026-11-18: a fixed
+    /// 153/102 the device ran within three seconds, reported `uncertain` and
+    /// dropped from `committed` because `pwmN` still read 255 when the write
+    /// returned.
+    #[test]
+    fn a_fixed_duty_reported_one_report_late_stays_committed() {
+        let mut clock = Clock::new();
+        let (_fake, _hwmon, mut executor) = executor("cooling-fixed-late", true);
+        let program = CoolingProgram::Fixed {
+            pump: 153,
+            fan: 102,
+        };
+
+        let outcome = executor.apply(clock.tick(), &program);
+        assert_eq!(outcome.hardware, HardwareState::Confirmed);
+        assert_eq!(outcome.writes, 4);
+        report_previous_duty(&executor, 255, 255);
+        assert_eq!(executor.committed_program(), Some(program.clone()));
+
+        // Before a report could carry the new duty, the stale one proves
+        // nothing, and a repeat trusts the record rather than writing again.
+        assert!(
+            executor
+                .verify_fixed(&kraken_fixed(255, 255), crate::now_unix_ms())
+                .is_empty()
+        );
+        let repeat = executor.apply(clock.tick(), &program);
+        assert_eq!(repeat.writes, 0, "a write still settling is not repeated");
+        assert!(repeat.deduplicated);
+
+        // The next report carries the duty: still committed once settled.
+        report_previous_duty(&executor, 153, 102);
+        let settled = crate::now_unix_ms() + REPORT_SETTLE_MS + 1_000;
+        assert!(
+            executor
+                .verify_fixed(&kraken_fixed(153, 102), settled)
+                .is_empty()
+        );
+        assert_eq!(executor.committed_program(), Some(program));
+    }
+
+    #[test]
+    fn a_fixed_duty_the_device_never_reports_is_caught_and_uncommitted() {
+        let mut clock = Clock::new();
+        let (_fake, _hwmon, mut executor) = executor("cooling-fixed-never", true);
+        let program = CoolingProgram::Fixed {
+            pump: 153,
+            fan: 102,
+        };
+        executor.apply(clock.tick(), &program);
+        report_previous_duty(&executor, 255, 255);
+
+        let settled = crate::now_unix_ms() + REPORT_SETTLE_MS + 1_000;
+        let diverged = executor.verify_fixed(&kraken_fixed(255, 255), settled);
+        assert_eq!(
+            diverged,
+            vec![
+                DutyDivergence {
+                    channel: Channel::Pump,
+                    expected: 153,
+                    reported: 255,
+                },
+                DutyDivergence {
+                    channel: Channel::Fan,
+                    expected: 102,
+                    reported: 255,
+                },
+            ]
+        );
+        assert_eq!(executor.committed_program(), None);
+        assert_eq!(
+            executor.apply(clock.tick(), &program).writes,
+            4,
+            "an uncommitted channel is written again"
+        );
+    }
+
+    /// The driver keeps a percentage, so 100 comes back as 99. That is rounding,
+    /// not a device running something else.
+    #[test]
+    fn a_fixed_duty_within_the_drivers_rounding_is_left_committed() {
+        let mut clock = Clock::new();
+        let (_fake, _hwmon, mut executor) = executor("cooling-fixed-rounding", true);
+        let program = CoolingProgram::Fixed {
+            pump: 100,
+            fan: 100,
+        };
+        executor.apply(clock.tick(), &program);
+        report_previous_duty(&executor, 99, 102);
+
+        let settled = crate::now_unix_ms() + REPORT_SETTLE_MS + 1_000;
+        assert!(
+            executor
+                .verify_fixed(&kraken_fixed(99, 102), settled)
+                .is_empty()
+        );
+        assert_eq!(executor.committed_program(), Some(program));
     }
 
     #[test]

@@ -654,6 +654,19 @@ impl Daemon {
                     },
                 );
             }
+            // A fixed write is accepted on its mode, because the duty the
+            // driver reports lags the write by one status report. This is
+            // where the reported duty gets to contradict it.
+            for divergence in self.cooling.verify_fixed(&snapshot.kraken, now) {
+                self.diagnostics.record(
+                    now,
+                    EventKind::DutyDiverged {
+                        channel: divergence.channel,
+                        expected: divergence.expected,
+                        reported: divergence.reported,
+                    },
+                );
+            }
         }
 
         self.record_collector_health(snapshot);

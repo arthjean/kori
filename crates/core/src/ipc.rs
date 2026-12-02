@@ -500,7 +500,11 @@ impl ApplyOutcome {
 pub struct ChannelReadback {
     pub channel: Channel,
     pub mode: Option<PwmMode>,
-    /// Duty the kernel reports after the write, 0 to 255.
+    /// Duty the kernel reports right after the write, 0 to 255.
+    ///
+    /// `kraken2023` refreshes it from the device's next status report, so after
+    /// a fixed write it can still show the previous duty. The daemon compares
+    /// it against the committed duty once a report has had time to arrive.
     pub duty: Option<u8>,
     /// Curve points that read back identical to what was written.
     pub curve_points_confirmed: Option<u16>,

@@ -360,7 +360,7 @@
           ]
         },
         "duty": {
-          "description": "Duty the kernel reports after the write, 0 to 255.",
+          "description": "Duty the kernel reports right after the write, 0 to 255.\n\n`kraken2023` refreshes it from the device's next status report, so after\na fixed write it can still show the previous duty. The daemon compares\nit against the committed duty once a report has had time to arrive.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -1411,6 +1411,39 @@
             "event",
             "channel",
             "liquid_temperature_mc",
+            "expected",
+            "reported"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A committed fixed duty is not what the device turned out to be running.\n\n`kraken2023` reports `pwmN` from the device's periodic status report,\nnot from the last write, so a fixed write is accepted on its mode and\nits duty is compared once a report has had time to carry it. This is\nthat comparison failing.",
+          "properties": {
+            "channel": {
+              "$ref": "#/$defs/Channel"
+            },
+            "event": {
+              "const": "duty_diverged",
+              "type": "string"
+            },
+            "expected": {
+              "description": "Duty this process committed, 0 to 255.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reported": {
+              "description": "Duty the device reports it is running, 0 to 255.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "event",
+            "channel",
             "expected",
             "reported"
           ],

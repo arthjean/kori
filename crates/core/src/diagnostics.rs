@@ -188,6 +188,19 @@ pub enum EventKind {
         /// Duty the device reports it is running, 0 to 255.
         reported: u8,
     },
+    /// A committed fixed duty is not what the device turned out to be running.
+    ///
+    /// `kraken2023` reports `pwmN` from the device's periodic status report,
+    /// not from the last write, so a fixed write is accepted on its mode and
+    /// its duty is compared once a report has had time to carry it. This is
+    /// that comparison failing.
+    DutyDiverged {
+        channel: Channel,
+        /// Duty this process committed, 0 to 255.
+        expected: u8,
+        /// Duty the device reports it is running, 0 to 255.
+        reported: u8,
+    },
     /// A committed command reached the hardware but could not be written down.
     ///
     /// The device took it, so nothing on screen is wrong. What is lost is the
@@ -220,7 +233,8 @@ impl EventKind {
             | Self::SessionNotRecorded { .. }
             // The device is not running the program this process believes it
             // committed. That is a control failure, not a notice.
-            | Self::CurveDiverged { .. } => Severity::Warning,
+            | Self::CurveDiverged { .. }
+            | Self::DutyDiverged { .. } => Severity::Warning,
             Self::ProgramApplied { hardware, .. }
             | Self::LightingApplied { hardware, .. }
             | Self::DisplayApplied { hardware, .. } => match hardware {
@@ -774,6 +788,11 @@ mod tests {
                 liquid_temperature_mc: 31_200,
                 expected: 180,
                 reported: 90,
+            },
+            EventKind::DutyDiverged {
+                channel: Channel::Fan,
+                expected: 102,
+                reported: 255,
             },
             EventKind::SessionNotRecorded {
                 detail: "the configuration directory is read-only".into(),

@@ -144,6 +144,15 @@ impl CoolingControl {
     /// Put one channel on a constant duty.
     ///
     /// Two attributes, in this order, then a readback of both.
+    ///
+    /// Only the mode can contradict the write here. `kraken2023` answers
+    /// `pwmN_enable` from its own record but `pwmN` from the device's periodic
+    /// status report, so right after the write the duty still reads as the one
+    /// the previous report carried. Measured on the owned Kraken on 2026-11-18:
+    /// a write of 153 read back as 255 at once and as 153 three seconds later.
+    /// Comparing it here called every fixed write that changed the duty a
+    /// failure. The duty is returned as read, and the caller compares it with
+    /// the committed value once a report has had time to arrive.
     pub fn apply_fixed(&self, channel: Channel, duty: u8) -> Result<Applied, WriteFailure> {
         self.write(&duty_attribute(channel), duty)?;
         self.write(&mode_attribute(channel), PwmMode::Fixed.to_kernel())?;
@@ -155,13 +164,6 @@ impl CoolingControl {
                 "{} reads back as {}, not direct PWM",
                 mode_attribute(channel),
                 describe_mode(readback.mode)
-            ));
-        }
-        if readback.duty != Some(duty) {
-            mismatches.push(format!(
-                "{} reads back as {}, not {duty}",
-                duty_attribute(channel),
-                describe_duty(readback.duty)
             ));
         }
         Ok(applied(readback, mismatches, 2))
@@ -395,13 +397,6 @@ fn describe_mode(mode: Option<PwmMode>) -> String {
     }
 }
 
-fn describe_duty(duty: Option<u8>) -> String {
-    match duty {
-        Some(duty) => duty.to_string(),
-        None => "unreadable".to_string(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,6 +440,23 @@ mod tests {
             control.hwmon().mode(Channel::Fan).copied(),
             Some(PwmMode::FullSpeed)
         );
+    }
+
+    /// `pwmN` on `kraken2023` is the device's last status report, so right
+    /// after the write it may say anything. Only the mode is judged here.
+    #[test]
+    fn a_fixed_write_is_not_judged_on_a_duty_the_device_has_not_reported_yet() {
+        let (_fake, hwmon, control) = writable("control-fixed-unreported");
+        // Accepts the write and reads back nothing, like a report not yet in.
+        std::fs::remove_file(hwmon.join("pwm1")).unwrap();
+        std::os::unix::fs::symlink("/dev/null", hwmon.join("pwm1")).unwrap();
+
+        let applied = control.apply_fixed(Channel::Pump, 153).unwrap();
+        assert_eq!(applied.writes, 2);
+        assert_eq!(applied.readback.mode, Some(PwmMode::Fixed));
+        assert_eq!(applied.readback.duty, None);
+        assert_eq!(applied.readback.mismatch, None);
+        assert!(applied.readback.is_confirmed());
     }
 
     #[test]
