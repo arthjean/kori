@@ -1,13 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Arthur Jean
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The application shell: Paneflow's cockpit frame around one work surface.
+//! The application shell: Paneflow's Classic frame around one work surface.
 //!
-//! A title bar across the whole window, a navigation rail on the shell color
-//! under it, and the main panel inset beside the rail as a rounded card. Three
-//! primary destinations, one secondary Settings entry, and nothing else. The
-//! rail never scrolls and never changes width, so the panel has a known width
-//! to lay out against at the 920x640 target size.
+//! Two full-height columns split by a hairline: the navigation rail on the
+//! shell color, carrying the caption buttons in its stretch of the title band,
+//! and the page beside it under a bare title band of its own. Three primary
+//! destinations and a Settings button at the foot of the rail. Settings does
+//! not open a window or a page of its own in the rail's list: it swaps the
+//! rail for its own navigation, `Back to the app` and its pages in groups, so
+//! the shell never changes shape. The rail never scrolls and never changes
+//! width, so the page has a known width to lay out against at the 920x640
+//! target size.
 //!
 //! The window holds no hardware handle and no telemetry history. It folds in
 //! what the worker publishes and repaints only when the visible screen would
@@ -24,15 +28,15 @@
 use std::time::Instant;
 
 use gpui::{
-    App, Context, Div, FocusHandle, Focusable, KeyBinding, MouseButton, SharedString, Stateful,
-    Window, actions, div, prelude::*, px,
+    App, Context, Div, FocusHandle, Focusable, FontWeight, KeyBinding, MouseButton, Pixels,
+    SharedString, Stateful, Window, actions, div, prelude::*, px,
 };
 use kori_core::profile::CoolingProgram;
 use kori_core::telemetry::KrakenTelemetry;
 
 use crate::assets::Icon;
 use crate::components::{
-    Note, NoteLevel, focus_ring, focus_visible, icon, set_focus_visible, squircle,
+    Note, NoteLevel, focus_ring, focus_visible, icon, set_focus_visible, surface, tooltip, wordmark,
 };
 use crate::cooling::CoolingEditor;
 use crate::display::DisplayScreen;
@@ -50,9 +54,11 @@ use crate::shell::screen::{Disclosure, Popover};
 use crate::shell::sync::{Domain, Revisions};
 use crate::shell::visible::Visible;
 use crate::theme::{
-    BLOCK_GAP, COLUMN_MAX_WIDTH, COLUMN_PADDING, FOCUS_RING, NAV_FONT, NAV_ICON_SIZE, NAV_ROW_GAP,
-    NAV_ROW_HEIGHT, NAV_ROW_MARGIN, NAV_ROW_PADDING_X, NAV_ROW_RADIUS, PANEL_INSET, PANEL_RADIUS,
-    RAIL_WIDTH, UI_FONT, color, space, text,
+    BLOCK_GAP, COLUMN_MAX_WIDTH, COLUMN_PADDING, FOCUS_RING, NAV_GROUP_INDENT, NAV_ICON_SIZE,
+    NAV_ICON_SLOT, NAV_ICON_TOP, NAV_ROW_GAP, NAV_ROW_HEIGHT, NAV_ROW_MARGIN, NAV_ROW_PADDING_X,
+    NAV_ROW_PADDING_Y, NAV_ROW_RADIUS, NAV_TITLE_GAP, RAIL_BUTTON, RAIL_BUTTON_GLYPH,
+    RAIL_BUTTON_RADIUS, RAIL_FOOTER_PADDING, RAIL_HEADER_HEIGHT, RAIL_HEADER_INSET,
+    RAIL_HEADER_LABEL_INSET, RAIL_HEADING, RAIL_MIN_WIDTH, RAIL_WIDTH, UI_FONT, color, text,
 };
 use crate::window_chrome::{self, DragLatch};
 
@@ -156,6 +162,61 @@ impl Destination {
     }
 }
 
+/// The pages of Settings, in the order its navigation lists them.
+///
+/// Paneflow's Settings grammar: a navigation that replaces the rail, grouped
+/// pages, one heading per page. The groups are what a reader of these facts
+/// is after: what the machine runs (the service and the hardware it reached),
+/// and what to quote when something goes wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsPage {
+    #[default]
+    Service,
+    Devices,
+    Diagnostics,
+    About,
+}
+
+impl SettingsPage {
+    /// The navigation, group by group.
+    pub const GROUPS: [(&'static str, &'static [SettingsPage]); 2] = [
+        ("System", &[SettingsPage::Service, SettingsPage::Devices]),
+        ("Support", &[SettingsPage::Diagnostics, SettingsPage::About]),
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Service => "Service",
+            Self::Devices => "Devices",
+            Self::Diagnostics => "Diagnostics",
+            Self::About => "About",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Self::Service => Icon::Server,
+            Self::Devices => Icon::Cpu,
+            Self::Diagnostics => Icon::FileExport,
+            Self::About => Icon::InfoCircle,
+        }
+    }
+
+    /// Tab index of the page's entry: after `Back to the app`, before any
+    /// stop of the page itself.
+    pub fn tab_index(self) -> isize {
+        match self {
+            Self::Service => 2,
+            Self::Devices => 3,
+            Self::Diagnostics => 4,
+            Self::About => 5,
+        }
+    }
+}
+
+/// Tab index of `Back to the app`, the first stop of the Settings navigation.
+const SETTINGS_BACK_TAB: isize = 1;
+
 /// The root view.
 pub struct Shell {
     focus: FocusHandle,
@@ -173,6 +234,10 @@ pub struct Shell {
     /// Which rows each screen has open, and where the keyboard sits on a plot.
     rows: Disclosure,
     destination: Destination,
+    /// The primary destination `Back to the app` returns to.
+    last_primary: Destination,
+    /// The page Settings shows, kept while it is closed so it reopens there.
+    settings_page: SettingsPage,
     /// When each edited target should be written, once it settles.
     due: WriteSchedule,
     /// The program the last cooling write sent, held until its outcome arrives.
@@ -252,11 +317,7 @@ impl Shell {
         })
         .detach();
 
-        let mut rows = Disclosure::default();
-        // The panel opens first: it is the row with something to look at, and a
-        // screen where every row is shut hides the editor the last arrangement
-        // put on its own destination.
-        rows.lighting.insert(LightingRow::Lcd);
+        let rows = Disclosure::default();
 
         Self {
             focus,
@@ -269,6 +330,8 @@ impl Shell {
             interaction: Interaction::default(),
             rows,
             destination: Destination::Monitoring,
+            last_primary: Destination::Monitoring,
+            settings_page: SettingsPage::default(),
             due: WriteSchedule::default(),
             sent: None,
             outcome: None,
@@ -505,6 +568,9 @@ impl Shell {
     fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
         let left = self.destination;
         self.destination = destination;
+        if destination != Destination::Settings {
+            self.last_primary = destination;
+        }
         self.interaction.dismiss();
         // An armed deletion does not survive leaving the screen: coming back to
         // a button that already says "Confirm" would delete on one press.
@@ -522,31 +588,6 @@ impl Shell {
             if self.preview_visible() {
                 self.refresh_picture(cx);
                 self.resume_film(cx);
-            }
-        }
-        cx.notify();
-    }
-
-    /// Open one row of the Lighting screen, or close it if it is open.
-    ///
-    /// Every control the detail renders is built for the channel whose line it
-    /// sits under and carries that channel with it, so opening a row reveals
-    /// controls rather than selecting anything.
-    fn toggle_lighting_row(&mut self, row: LightingRow, cx: &mut Context<Self>) {
-        self.rows.lighting.toggle(row);
-        // A popover anchored to a control that just moved would be left
-        // pointing at nothing.
-        self.interaction.dismiss();
-        // An animation only runs while it is on screen. A closed row repaints
-        // nothing, so a timer firing into it would be ten wake-ups a second
-        // spent moving a cursor nobody can see. Opening it builds the preview
-        // once, since no sample rebuilt it while it was shut.
-        if row == LightingRow::Lcd {
-            if self.preview_visible() {
-                self.refresh_picture(cx);
-                self.resume_film(cx);
-            } else {
-                self.lcd.next_film_generation();
             }
         }
         cx.notify();
@@ -580,105 +621,227 @@ impl Shell {
         }
     }
 
-    /// The navigation rail: Paneflow's Settings navigation.
+    /// Open one page of Settings.
+    fn open_settings_page(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+        self.settings_page = page;
+        self.go(Destination::Settings, cx);
+    }
+
+    /// The navigation rail: Paneflow's sidebar in the Classic shell.
     ///
-    /// No card and no divider. The rail is part of the shell, painted in the
-    /// shell color, and the main panel beside it is what is raised: the frame
-    /// recedes and the content is the thing laid on top. The destinations run
-    /// down from the title bar and the utility entry is pinned to a footer,
-    /// set apart by the empty space above it.
+    /// The rail's stretch of the title band, bare drag surface, then either the
+    /// three destinations with the Settings button at the foot, or the
+    /// Settings navigation in their place. The caption buttons are not here:
+    /// Paneflow puts them at the window's top-right corner, in the column's
+    /// stretch of the band.
+    fn rail(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let body = if self.destination == Destination::Settings {
+            self.settings_nav(cx)
+        } else {
+            self.app_nav(cx)
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(rail_width(window_chrome::surface_width(window)))
+            .h_full()
+            // Paneflow's sidebar root: 13 pixels, regular, on the default line
+            // height. Each row sets its own 14 on 20.
+            .text_size(text::BODY_EMPHASIS)
+            .font_weight(FontWeight::NORMAL)
+            .line_height(gpui::phi())
+            .child(window_chrome::title_bar(
+                window,
+                &self.window_drag,
+                // The name, where Paneflow's band has its Files and Help
+                // buttons, its left edge on the header label's below.
+                Some(
+                    div()
+                        .flex_none()
+                        .pl(RAIL_HEADER_INSET + RAIL_HEADER_LABEL_INSET)
+                        .child(wordmark())
+                        .into_any_element(),
+                ),
+                false,
+            ))
+            .child(body)
+    }
+
+    /// The rail in the app: Paneflow's Workspaces rail with Kori's three
+    /// destinations as its tab rows.
     ///
-    /// Nothing names the product here. The window title carries the name, the
-    /// Settings screen carries the qualifier, and a heading repeating either one
-    /// would only push the first destination down the column.
-    fn rail(&self, cx: &mut Context<Self>) -> Div {
-        let current = self.destination;
+    /// A 36-pixel header naming the list, the rows 2 apart under it, and the
+    /// footer holding the Settings button at its trailing edge, 9.5 above and
+    /// below.
+    fn app_nav(&self, cx: &mut Context<Self>) -> Div {
         // A `map` closure would have to hold the mutable context borrow across
         // calls, which the 2024 edition's capture rules reject. A plain loop
         // borrows it once per entry and releases it.
-        let mut primary_entries = Vec::with_capacity(Destination::PRIMARY.len());
+        let mut entries = Vec::with_capacity(Destination::PRIMARY.len());
         for destination in Destination::PRIMARY {
-            primary_entries.push(self.rail_entry(destination, current, cx));
+            let selected = destination == self.destination;
+            entries.push(
+                nav_row(
+                    destination.label(),
+                    destination.icon(),
+                    destination.tab_index(),
+                    selected,
+                    selected.then_some(color::NAV_ACTIVE),
+                    FontWeight::MEDIUM,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.go(destination, cx))),
+            );
         }
 
         div()
             .flex()
             .flex_col()
-            .flex_none()
-            .w(RAIL_WIDTH)
-            .h_full()
-            .font_family(NAV_FONT)
-            .text_size(text::NAV)
-            .line_height(text::NAV_LINE)
+            .flex_1()
+            .min_h_0()
+            .child(
+                // Paneflow's `Workspaces` band: the label is 13 and muted, 7
+                // in from the band's own 8, so it starts where the row glyphs
+                // do, and centered in the 28 pixels left above the band's foot.
+                div()
+                    .flex_none()
+                    .h(RAIL_HEADER_HEIGHT)
+                    .px(RAIL_HEADER_INSET)
+                    .pb(RAIL_HEADER_INSET)
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .pl(RAIL_HEADER_LABEL_INSET)
+                            .text_color(color::TEXT_MUTED.hsla())
+                            .child(RAIL_HEADING),
+                    ),
+            )
             .child(
                 div()
                     .flex()
                     .flex_col()
+                    .flex_1()
+                    .min_h_0()
                     .gap(NAV_ROW_GAP)
-                    .pt(space::XS)
-                    .children(primary_entries),
+                    .pb(px(4.0))
+                    .children(entries),
             )
-            .child(div().flex_1())
-            .child(div().flex().flex_col().pb(px(9.5)).child(self.rail_entry(
-                Destination::Settings,
-                current,
-                cx,
-            )))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .mx(NAV_ROW_MARGIN)
+                    .py(RAIL_FOOTER_PADDING)
+                    .child(self.settings_button(cx)),
+            )
     }
 
-    /// Returns a concrete element rather than `impl IntoElement`.
+    /// The gear at the foot of the rail.
     ///
-    /// Under the 2024 edition an opaque return type captures every input
-    /// lifetime, so an `impl IntoElement` here would keep borrowing the context
-    /// and only one entry could be built at a time.
-    ///
-    /// Paneflow's sidebar row: 32 tall, a continuous corner of 9, a muted glyph
-    /// and the label in the full text color. The destination the operator is
-    /// standing in takes the active wash and every other one the hover wash
-    /// under the pointer: the same material as a lit row anywhere else, never a
-    /// colored fill. The glyph and the wash are what mark it, so selection is
-    /// not carried by color alone either.
-    fn rail_entry(
-        &self,
-        destination: Destination,
-        current: Destination,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let selected = destination == current;
-        let label = destination.label();
-
+    /// Icon-only, as Paneflow's: the label is its tooltip, so what it does is
+    /// never only a glyph, and `Ctrl+,` reaches it from anywhere. Like
+    /// Paneflow's it takes the rail's hover wash and keeps its glyph muted.
+    fn settings_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         focus_ring(
-            squircle::skin(
-                div().id(SharedString::from(label)),
-                SharedString::from(format!("rail-{label}")),
-                NAV_ROW_RADIUS,
-                selected.then(|| color::TEXT.alpha(color::NAV_ACTIVE)),
-                (!selected).then(|| color::TEXT.alpha(color::NAV_HOVER)),
+            surface::skin_to_edge(
+                div().id("rail-settings"),
+                "rail-settings-skin",
+                RAIL_BUTTON_RADIUS,
+                FOCUS_RING,
+                None,
+                Some(color::TEXT.alpha(color::NAV_WASH)),
             )
-            .tab_index(destination.tab_index())
+            .tab_index(Destination::Settings.tab_index())
             .tab_stop(true)
             .flex()
             .flex_none()
             .items_center()
-            .gap(space::SM)
-            .mx(NAV_ROW_MARGIN)
-            .min_h(NAV_ROW_HEIGHT)
-            // The ring is reserved inside the row's own padding, so focusing
-            // an entry moves nothing.
-            .px(NAV_ROW_PADDING_X - FOCUS_RING)
-            .py(px(6.0) - FOCUS_RING)
-            .rounded(NAV_ROW_RADIUS)
-            .cursor_pointer()
-            .text_color(color::TEXT.hsla()),
+            .justify_center()
+            .size(RAIL_BUTTON)
+            .rounded(RAIL_BUTTON_RADIUS)
+            .cursor_pointer(),
             true,
         )
+        .tooltip(tooltip("Settings"))
         .child(
-            icon(destination.icon(), NAV_ICON_SIZE, color::TEXT_MUTED.hsla())
+            icon(Icon::Settings, RAIL_BUTTON_GLYPH, color::TEXT_MUTED.hsla())
                 .relative()
                 .flex_none(),
         )
-        .child(div().relative().flex_1().min_w_0().truncate().child(label))
-        .on_click(cx.listener(move |this, _, _, cx| this.go(destination, cx)))
+        .on_click(cx.listener(|this, _, _, cx| this.go(Destination::Settings, cx)))
+    }
+
+    /// The rail in Settings: `Back to the app` in a 36-pixel header, then the
+    /// pages under their group labels.
+    ///
+    /// Paneflow lights the open page with the same wash its rows take under the
+    /// pointer, which is what this does; the glyph and the page heading are
+    /// what say which page is open, so it is never carried by the wash alone.
+    fn settings_nav(&self, cx: &mut Context<Self>) -> Div {
+        let back = self.last_primary;
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .gap(NAV_ROW_GAP)
+            .pt(px(4.0))
+            .pb(px(8.0));
+        for (group, pages) in SettingsPage::GROUPS {
+            list = list.child(
+                div()
+                    .mt(px(8.0))
+                    .pl(NAV_GROUP_INDENT)
+                    .pr(px(8.0))
+                    .py(px(2.0))
+                    // Paneflow's `section_eyebrow`: 11, semibold, muted, on the
+                    // default line height.
+                    .text_size(text::LABEL_SM)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(color::TEXT_MUTED.hsla())
+                    .child(group),
+            );
+            for &page in pages {
+                let selected = page == self.settings_page;
+                list = list.child(
+                    nav_row(
+                        page.label(),
+                        page.icon(),
+                        page.tab_index(),
+                        selected,
+                        selected.then_some(color::NAV_WASH),
+                        FontWeight::NORMAL,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_settings_page(page, cx))),
+                );
+            }
+        }
+
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .flex_none()
+                    .h(RAIL_HEADER_HEIGHT)
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .child(
+                        nav_row(
+                            "Back to the app",
+                            Icon::ArrowLeft,
+                            SETTINGS_BACK_TAB,
+                            false,
+                            None,
+                            FontWeight::NORMAL,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.go(back, cx))),
+                    ),
+            )
+            .child(list)
     }
 
     fn banner(&self) -> Option<Div> {
@@ -748,10 +911,86 @@ impl Shell {
         sent
     }
 
-    /// Whether the panel preview is on screen: Lighting, with its row open.
+    /// Whether the panel preview is on screen: whenever Lighting is.
     pub(crate) fn preview_visible(&self) -> bool {
-        self.destination == Destination::Lighting && self.is_open(LightingRow::Lcd)
+        self.destination == Destination::Lighting
     }
+}
+
+/// The rail's width for a window surface this wide.
+///
+/// Everything past what the page column needs at its cap goes to the rail, up
+/// to Paneflow's 300; below that the rail holds at Paneflow's 240 floor and the
+/// column narrows instead. The column needs its 700, its padding either side,
+/// and the hairline between the two.
+fn rail_width(surface: Pixels) -> Pixels {
+    let column = COLUMN_MAX_WIDTH + COLUMN_PADDING * 2.0 + px(1.0);
+    (surface - column).clamp(RAIL_MIN_WIDTH, RAIL_WIDTH)
+}
+
+/// One entry of the rail or of the Settings navigation: Paneflow's sidebar row.
+///
+/// At least 32 tall with 7 by 6 of padding, 8 in from the rail edge, a circular
+/// corner of 8. A muted 15-pixel glyph sits in a 20-pixel slot on the label's
+/// 20-pixel line, 3 from its top as `sidebar_glyph_top` sets it, and the
+/// 14-pixel label in the full text color follows 8 after the slot: medium on
+/// the main rail, as Paneflow's tab rows, regular in Settings, as its Settings
+/// navigation. `lit` is the wash the entry rests at, if any; every entry not
+/// resting lit takes the hover wash the moment the pointer arrives, with no
+/// fade, and the pointer stays an arrow, as on Paneflow's rows. The focus ring
+/// is reserved inside the row's own padding, so focusing an entry moves
+/// nothing, and the wash reaches over it: the lit shape is the full 32-pixel
+/// row, and two lit rows stand 2 apart as Paneflow's do.
+///
+/// Returns a concrete element rather than `impl IntoElement`: under the 2024
+/// edition an opaque return type would capture every input lifetime.
+fn nav_row(
+    label: &'static str,
+    glyph: Icon,
+    tab_index: isize,
+    selected: bool,
+    lit: Option<f32>,
+    weight: FontWeight,
+) -> Stateful<Div> {
+    focus_ring(
+        surface::skin_to_edge(
+            div().id(SharedString::from(label)),
+            SharedString::from(format!("rail-{label}")),
+            NAV_ROW_RADIUS,
+            FOCUS_RING,
+            lit.map(|alpha| color::TEXT.alpha(alpha)),
+            lit.is_none().then(|| color::TEXT.alpha(color::NAV_WASH)),
+        )
+        .tab_index(tab_index)
+        .tab_stop(true)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(NAV_TITLE_GAP)
+        .mx(NAV_ROW_MARGIN)
+        .min_h(NAV_ROW_HEIGHT)
+        .px(NAV_ROW_PADDING_X - FOCUS_RING)
+        .py(NAV_ROW_PADDING_Y - FOCUS_RING)
+        .rounded(NAV_ROW_RADIUS)
+        .text_size(text::NAV)
+        .line_height(text::NAV_LINE)
+        .font_weight(weight)
+        .text_color(color::TEXT.hsla()),
+        true,
+    )
+    .debug_selector(move || format!("nav-{label}{}", if selected { "-selected" } else { "" }))
+    .child(
+        div()
+            .relative()
+            .flex_none()
+            .w(NAV_ICON_SLOT)
+            .h(text::NAV_LINE)
+            .pt(NAV_ICON_TOP)
+            .flex()
+            .justify_center()
+            .child(icon(glyph, NAV_ICON_SIZE, color::TEXT_MUTED.hsla())),
+    )
+    .child(div().relative().flex_1().min_w_0().truncate().child(label))
 }
 
 impl Focusable for Shell {
@@ -776,7 +1015,11 @@ impl Render for Shell {
             Destination::Settings => self.settings(),
         };
 
-        let title_bar = window_chrome::title_bar(window, &self.window_drag);
+        let rail = self.rail(window, cx);
+        let band = window_chrome::title_bar(window, &self.window_drag, None, true)
+            .border_b_1()
+            .border_color(color::SEPARATOR.hsla());
+        let page_corner = window_chrome::page_corner(window);
 
         let shell = div()
             .id("shell")
@@ -824,12 +1067,15 @@ impl Render for Shell {
                     // the pointer is, including outside the control that
                     // started it.
                     match this.interaction.end_drag() {
+                        Some(Drag::Brightness {
+                            row: LightingRow::Channel(_),
+                            ..
+                        })
+                        | Some(Drag::Hue { .. }) => this.schedule_lighting(cx),
                         Some(Drag::Brightness { row, .. }) => {
                             this.schedule_write(WriteTarget::Lighting(row), cx)
                         }
-                        Some(Drag::Duty { .. } | Drag::Curve { .. }) => {
-                            this.schedule_write(WriteTarget::Cooling, cx)
-                        }
+                        Some(Drag::Curve { .. }) => this.schedule_write(WriteTarget::Cooling, cx),
                         None => {}
                     }
                 }),
@@ -849,68 +1095,64 @@ impl Render for Shell {
             )
             .size_full()
             .flex()
-            .flex_col()
             // Paneflow sets its face on the root element and every surface
-            // inherits it; only the rail asks for the platform's own.
+            // inherits it, the rail included.
             .font_family(UI_FONT)
             .text_size(text::BODY)
             .text_color(color::TEXT.hsla())
-            // The title bar is a row of its own, across the whole window, so
-            // every pixel of it above the rail and the panel is a place to
-            // drag the window from.
-            .child(title_bar)
+            .child(rail)
+            // The hairline between the rail and the column, down the whole
+            // window, title band included: Classic's only divider here.
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(1.0))
+                    .h_full()
+                    .bg(color::SEPARATOR.hsla()),
+            )
             .child(
                 div()
                     .flex()
+                    .flex_col()
                     .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(self.rail(cx))
+                    // Without this the rail plus an unwrapped sentence can
+                    // exceed the window width instead of wrapping.
+                    .min_w_0()
+                    .h_full()
+                    // The column's stretch of the title band: drag surface
+                    // over a hairline, as Paneflow draws it above a page.
+                    .child(band)
                     .child(
-                        // The main panel: the inset card the screens are laid
-                        // on, lighter than the shell around it, which is what
-                        // makes it read as a card without a shadow. Inset on
-                        // the right and the bottom only, as Paneflow's is
-                        // while its sidebar is shown: the rail is the inset
-                        // on the left.
                         div()
+                            .id("work-surface")
                             .flex_1()
-                            // Without this the rail plus an unwrapped sentence
-                            // can exceed the window width instead of wrapping.
-                            .min_w_0()
-                            .h_full()
-                            .pr(PANEL_INSET)
-                            .pb(PANEL_INSET)
+                            .min_h_0()
+                            .w_full()
+                            .bg(color::SURFACE.hsla())
+                            .rounded_br(page_corner)
+                            .overflow_y_scroll()
                             .child(
+                                // Paneflow's Settings column: centered, capped,
+                                // and padded, for every destination.
                                 div()
-                                    .id("work-surface")
-                                    .size_full()
-                                    .rounded(PANEL_RADIUS)
-                                    .bg(color::SURFACE.hsla())
-                                    .overflow_y_scroll()
-                                    .child(
-                                        // Paneflow's Settings column: centered,
-                                        // capped, and padded so the corners of
-                                        // the panel never reach a card.
-                                        div()
-                                            .w_full()
-                                            .max_w(COLUMN_MAX_WIDTH)
-                                            .mx_auto()
-                                            .px(COLUMN_PADDING)
-                                            .pt(COLUMN_PADDING)
-                                            .pb(px(72.0))
-                                            .flex()
-                                            .flex_col()
-                                            .gap(BLOCK_GAP)
-                                            .children(self.banner())
-                                            .child(content),
-                                    ),
+                                    .w_full()
+                                    .max_w(COLUMN_MAX_WIDTH)
+                                    .mx_auto()
+                                    .px(COLUMN_PADDING)
+                                    .pt(COLUMN_PADDING)
+                                    .pb(px(72.0))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(BLOCK_GAP)
+                                    .children(self.banner())
+                                    .child(content),
                             ),
                     ),
             );
 
-        // The shell color fills the window, so the title bar, the rail and all
-        // four corners read as one ground and only the panel is raised off it.
+        // The shell color fills the window, so the title band, the rail and
+        // three of the four corners read as one ground; the page rounds the
+        // fourth itself.
         window_chrome::window_shell(
             div()
                 .relative()
@@ -1066,38 +1308,59 @@ mod tests {
         }
     }
 
-    /// The open rows are where the screens carry most of their controls, and a
-    /// closed row renders none of them. This walks the two openable screens
-    /// with every row revealed.
+    /// The editors are where the screens carry most of their controls, and
+    /// each mode draws a different set. This walks every one of them.
     #[gpui::test]
-    fn every_open_row_renders_its_controls(cx: &mut gpui::TestAppContext) {
+    fn every_editor_renders_its_controls(cx: &mut gpui::TestAppContext) {
         let (shell, cx) = shell(cx);
 
-        shell.update(cx, |shell, cx| {
-            shell.rows.toggle_cooling(Channel::Pump);
-            shell.rows.toggle_cooling(Channel::Fan);
-            for row in [
-                LightingRow::Channel(1),
-                LightingRow::Channel(2),
-                LightingRow::Channel(3),
+        // Every lighting target, every channel mode and every panel mode.
+        shell.update(cx, |shell, cx| shell.go(Destination::Lighting, cx));
+        for focus in [None, Some(1), Some(2), Some(3)] {
+            for mode in [
+                crate::lighting::LightingMode::Fixed,
+                crate::lighting::LightingMode::Off,
+                crate::lighting::LightingMode::Effect(
+                    kori_core::lighting::LightingEffect::Breathing,
+                ),
+                crate::lighting::LightingMode::Effect(
+                    kori_core::lighting::LightingEffect::SpectrumWave,
+                ),
             ] {
-                shell.rows.lighting.insert(row);
+                shell.update(cx, |shell, cx| {
+                    shell.rows.focus_lighting(focus);
+                    shell.mirror_lighting(|editor| editor.mode = mode);
+                    cx.notify();
+                });
+                draw(&shell, cx);
+                cx.run_until_parked();
             }
-            cx.notify();
-        });
-
-        for destination in [Destination::Cooling, Destination::Lighting] {
-            shell.update(cx, |shell, cx| shell.go(destination, cx));
+        }
+        for mode in kori_core::display::DisplayMode::ALL {
+            shell.update(cx, |shell, cx| {
+                shell.lcd.edit(|editor| editor.mode = mode);
+                cx.notify();
+            });
             draw(&shell, cx);
             cx.run_until_parked();
         }
+        // The Cooling screen opens one editor per mode, and the curve editor
+        // one plot per channel: every one of them is drawn once.
+        shell.update(cx, |shell, cx| shell.go(Destination::Cooling, cx));
+        for mode in crate::cooling::CoolingMode::ALL {
+            for channel in [Channel::Pump, Channel::Fan] {
+                shell.update(cx, |shell, cx| {
+                    shell.cooling.set_mode(mode);
+                    shell.rows.show_curve(channel);
+                    cx.notify();
+                });
+                draw(&shell, cx);
+                cx.run_until_parked();
+            }
+        }
 
         shell.read_with(cx, |shell, _| {
-            assert!(shell.rows.cooling.contains(Channel::Pump));
-            assert!(
-                shell.is_open(LightingRow::Lcd),
-                "the panel opens by default"
-            );
+            assert_eq!(shell.rows.curve(), Channel::Fan);
         });
     }
 
@@ -1112,7 +1375,7 @@ mod tests {
         shell.update(cx, |shell, cx| {
             shell.toggle_popover(
                 Popover::Options {
-                    select: screen::SelectId::CoolingMode,
+                    select: screen::SelectId::Profile,
                 },
                 cx,
             );
@@ -1128,6 +1391,70 @@ mod tests {
                 "a primed delete must not survive the trip back"
             );
         });
+    }
+
+    /// Settings swaps the rail for its own navigation and `Back to the app`
+    /// returns to the destination it was opened from, so the shell never
+    /// strands the operator one level away from where they were.
+    #[gpui::test]
+    fn settings_replaces_the_rail_and_the_way_back_returns_where_it_was_opened(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (shell, cx) = shell(cx);
+        shell.update(cx, |shell, cx| shell.go(Destination::Lighting, cx));
+        draw(&shell, cx);
+        assert!(cx.debug_bounds("nav-Lighting-selected").is_some());
+        assert!(cx.debug_bounds("nav-Back to the app").is_none());
+
+        shell.update(cx, |shell, cx| {
+            shell.open_settings_page(SettingsPage::About, cx)
+        });
+        draw(&shell, cx);
+        // A test draw adds to the frame rather than replacing it, so what is
+        // checked is what appeared: the way back and the open page.
+        assert!(cx.debug_bounds("nav-Back to the app").is_some());
+        assert!(cx.debug_bounds("nav-About-selected").is_some());
+
+        shell.update(cx, |shell, cx| shell.go(shell.last_primary, cx));
+        shell.read_with(cx, |shell, _| {
+            assert_eq!(shell.destination, Destination::Lighting);
+            assert_eq!(
+                shell.settings_page,
+                SettingsPage::About,
+                "Settings reopens on the page it was left on"
+            );
+        });
+    }
+
+    /// The rail takes Paneflow's 300 only once the page column is at its cap,
+    /// and never goes under Paneflow's 240 floor.
+    #[test]
+    fn the_rail_widens_only_into_room_the_page_cannot_use() {
+        use crate::theme::WINDOW_WIDTH;
+        assert_eq!(rail_width(WINDOW_WIDTH), RAIL_MIN_WIDTH);
+        assert_eq!(rail_width(px(1280.0)), RAIL_WIDTH);
+        let between = rail_width(px(1000.0));
+        assert!(between > RAIL_MIN_WIDTH && between < RAIL_WIDTH);
+        let column = px(1000.0) - between - px(1.0) - COLUMN_PADDING * 2.0;
+        assert_eq!(column, COLUMN_MAX_WIDTH, "the rail grew only past the cap");
+    }
+
+    #[test]
+    fn every_settings_page_is_listed_once_and_sits_before_the_screen_stops() {
+        let pages: Vec<SettingsPage> = SettingsPage::GROUPS
+            .iter()
+            .flat_map(|(_, pages)| pages.iter().copied())
+            .collect();
+        for page in [
+            SettingsPage::Service,
+            SettingsPage::Devices,
+            SettingsPage::Diagnostics,
+            SettingsPage::About,
+        ] {
+            assert_eq!(pages.iter().filter(|listed| **listed == page).count(), 1);
+            assert!(page.tab_index() > SETTINGS_BACK_TAB);
+            assert!(page.tab_index() < screen::tab::SCREEN_TAB_BASE);
+        }
     }
 
     #[test]
@@ -1512,8 +1839,7 @@ mod tests {
     }
 
     /// A window opened on a daemon that has run for an hour draws the whole
-    /// fifteen minutes on the first frame after the answer, with the daemon's
-    /// own averages and peaks in the legend.
+    /// fifteen minutes on the first frame after the answer.
     #[gpui::test]
     fn an_hour_old_daemon_fills_the_chart_on_the_first_render_after_its_answer(
         cx: &mut gpui::TestAppContext,
@@ -1532,16 +1858,12 @@ mod tests {
         });
         draw(&shell, cx);
         shell.read_with(cx, |shell, _| {
-            let Trend::Drawn {
-                series, summaries, ..
-            } = &shell.trend
-            else {
+            let Trend::Drawn { series, .. } = &shell.trend else {
                 panic!("{:?}", shell.trend)
             };
             for values in series {
                 assert_eq!(values.iter().flatten().count(), TREND_POINTS);
             }
-            assert_eq!(summaries[2].map(|summary| summary.max), Some(52.0));
             assert!(shell.painted.is_some(), "the frame was painted from it");
         });
     }
@@ -1734,12 +2056,14 @@ mod tests {
 
         // The drag starts and moves the pump.
         shell.update(cx, |shell, _| {
-            shell.cooling.set_mode(crate::cooling::CoolingMode::Fixed);
-            shell.interaction.hold(Drag::Duty {
+            let base = *shell.cooling.curve(Channel::Pump);
+            shell.interaction.hold(Drag::Curve {
                 channel: Channel::Pump,
-                track: gpui::Bounds::default(),
+                node: 4,
+                base,
+                plot: gpui::Bounds::default(),
             });
-            shell.cooling.set_duty(Channel::Pump, 230);
+            shell.cooling.set_node_from(Channel::Pump, base, 4, 230);
             shell.touch_cooling();
         });
         let dragged = shell.read_with(cx, |shell, _| shell.cooling.program());
@@ -1798,9 +2122,10 @@ mod tests {
 
     // ---- US-011: Settings ---------------------------------------------------
 
-    /// The Diagnostics block is one sentence, with or without a daemon, and the
-    /// screen's tab stops are the four rail entries: the dead Export button was
-    /// the only control of its own, and it is gone.
+    /// The Diagnostics page is one sentence, with or without a daemon, and its
+    /// tab stops are the Settings navigation alone: `Back to the app` and the
+    /// four pages. The dead Export button was the only control of its own, and
+    /// it is gone.
     #[gpui::test]
     fn settings_says_where_diagnostics_are_exported_and_offers_no_dead_control(
         cx: &mut gpui::TestAppContext,
@@ -1811,14 +2136,18 @@ mod tests {
         pump(cx, "the window to connect", |cx| {
             connected(&with_daemon, cx)
         });
-        with_daemon.update(cx, |shell, cx| shell.go(Destination::Settings, cx));
+        with_daemon.update(cx, |shell, cx| {
+            shell.open_settings_page(SettingsPage::Diagnostics, cx)
+        });
         draw(&with_daemon, cx);
         let connected_row = cx
             .debug_bounds("settings-diagnostics")
             .expect("the row is drawn");
 
         let (without, cx) = super::tests::shell(&mut cx.cx);
-        without.update(cx, |shell, cx| shell.go(Destination::Settings, cx));
+        without.update(cx, |shell, cx| {
+            shell.open_settings_page(SettingsPage::Diagnostics, cx)
+        });
         draw(&without, cx);
         let disconnected_row = cx
             .debug_bounds("settings-diagnostics")
@@ -1846,7 +2175,11 @@ mod tests {
                 visited.push(focused);
             }
         }
-        assert_eq!(visited.len(), 4, "the four rail entries and nothing else");
+        assert_eq!(
+            visited.len(),
+            5,
+            "the way back and the four pages, and nothing else"
+        );
     }
 
     // ---- US-012: repaint only what shows ------------------------------------
@@ -2102,11 +2435,12 @@ mod tests {
             assert_eq!(shell.picture_version, 2, "Settings rebuilds no preview");
 
             shell.go(Destination::Lighting, cx);
-            shell.toggle_lighting_row(LightingRow::Lcd, cx);
-            shell.absorb(Some(warmer.clone()), None, None, cx);
             assert_eq!(shell.picture_version, 3, "the return built it once");
             shell.absorb(Some(link.clone()), None, None, cx);
-            assert_eq!(shell.picture_version, 3, "a shut row rebuilds nothing");
+            assert_eq!(
+                shell.picture_version, 3,
+                "and an unchanged sample nothing more"
+            );
         });
     }
 

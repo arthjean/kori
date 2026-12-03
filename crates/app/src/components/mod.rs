@@ -23,19 +23,23 @@ use gpui::{
 
 use crate::assets::Icon;
 use crate::theme::{
-    CARD_PADDING_X, CARD_PADDING_Y, CARD_RADIUS, CARD_ROW_INSET, CONTROL_HEIGHT, Color,
-    EYEBROW_GAP, FOCUS_RING, MENU_GLYPH_SIZE, RADIUS, color, space, text,
+    CARD_PADDING_X, CARD_PADDING_Y, CARD_RADIUS, CONTROL_HEIGHT, Color, EYEBROW_GAP, FOCUS_RING,
+    MENU_GLYPH_SIZE, RADIUS, TEXT_INSET, color, space, text,
 };
 
 pub mod chart;
 mod control;
 mod curve;
+mod hover;
 mod readout;
-pub mod squircle;
+pub mod surface;
+mod wordmark;
 
-pub use control::{Button, ColorField, Select, SelectOption, Slider, parse_hex_color};
+pub use control::{Button, Select, SelectOption, Slider, parse_hex_color};
 pub use curve::{CurveEditor, node_at};
+pub use hover::{HoverFade, hover_fade, lerp_color};
 pub use readout::{DeviceHealth, DeviceRow};
+pub use wordmark::wordmark;
 
 /// What a control is allowed to do right now.
 ///
@@ -171,19 +175,19 @@ where
 /// The pill every value control is built on, matched to Paneflow's
 /// `select_trigger`.
 ///
-/// A subtle-gray pill with no outline, 10 by 6 of padding, a radius of 8, and
-/// a fill that lifts 6% toward the text color under the pointer. The focus
-/// ring is taken out of that padding rather than added to it, so reserving the
-/// ring leaves the pill exactly the size of the one it matches and focusing it
-/// moves nothing.
+/// A control fill inside a one-pixel edge of the border color, 9 by 5 of
+/// padding, a radius of 8, and a fill that lifts 6% toward the text color under
+/// the pointer. The fill and the edge are painted inside the focus ring the
+/// pill reserves around itself, so reserving the ring leaves the visible pill
+/// exactly the size of the one it matches and focusing it moves nothing.
 ///
 /// Shared by the select, the color field and the slider rather than copied into
 /// each: they sit on the same lines as each other, and a pill that is a pixel
 /// taller in one of them is visible as a step in the row.
 ///
-/// An outline comes back for one state only: a control holding a value that
-/// cannot be parsed. Nothing else on the pill says so, and the message under it
-/// is not in the same place the eye is.
+/// The edge turns to the danger color for one state only: a control holding a
+/// value that cannot be parsed. Nothing else on the pill says so, and the
+/// message under it is not in the same place the eye is.
 fn control_pill(id: impl Into<ElementId>, state: &ControlState, tab_index: isize) -> Stateful<Div> {
     pill(id, state, tab_index, true)
 }
@@ -209,44 +213,39 @@ fn pill(
     filled: bool,
 ) -> Stateful<Div> {
     let enabled = state.is_enabled() || matches!(state, ControlState::Error { .. });
-    let base = div()
-        .id(id)
-        .relative()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap(space::SM)
-        .min_h(CONTROL_HEIGHT)
-        .px(px(10.0) - FOCUS_RING)
-        .py(px(6.0) - FOCUS_RING)
-        .rounded(RADIUS)
-        .bg(if filled {
-            color::CONTROL.hsla()
-        } else {
-            color::CONTROL.alpha(0.0)
-        })
-        .text_size(text::BODY)
-        .text_color(state.text_color());
+    let key: ElementId = id.into();
+    let group = SharedString::from(format!("{key:?}-pill"));
+    let inner = RADIUS - FOCUS_RING;
+    let edge = if matches!(state, ControlState::Error { .. }) {
+        color::DANGER.hsla()
+    } else {
+        color::SEPARATOR.hsla()
+    };
+    let base = surface::skin(
+        div().id(key),
+        group,
+        inner,
+        filled.then(|| color::CONTROL.hsla()),
+        (filled && enabled).then(|| color::CONTROL_HOVER.hsla()),
+    )
+    .when(filled, |this| {
+        this.child(surface::border(inner, px(1.0), edge))
+    })
+    .flex()
+    .items_center()
+    .justify_between()
+    .gap(space::SM)
+    .min_h(CONTROL_HEIGHT)
+    .px(px(9.0))
+    .py(px(5.0))
+    .rounded(RADIUS)
+    .text_size(text::BODY)
+    .text_color(state.text_color());
 
-    // The reserved ring, plus the one state that keeps an outline at rest: a
-    // control holding a value that cannot be parsed. Nothing else on the pill
-    // says so, and the message under it is not where the eye is. Set after the
-    // ring, because at rest the last color wins while focus keeps its own.
-    let base = focus_ring(base, enabled)
-        .when(matches!(state, ControlState::Error { .. }), |this| {
-            this.border_color(color::DANGER.hsla())
-        });
+    let base = focus_ring(base, enabled);
 
     if enabled {
-        base.tab_index(tab_index)
-            .tab_stop(true)
-            .cursor_pointer()
-            // An unfilled surface has no fill to change: pointing at it would
-            // make a card appear that was not there, which says the wrong
-            // thing about what is under the pointer.
-            .when(filled, |this| {
-                this.hover(|this| this.bg(color::CONTROL_HOVER.hsla()))
-            })
+        base.tab_index(tab_index).tab_stop(true).cursor_pointer()
     } else {
         // A disabled control is not a tab stop: keyboard traversal must not
         // stop on something that cannot be operated.
@@ -254,51 +253,48 @@ fn pill(
     }
 }
 
-/// The heading of a block: a 13-pixel title and an 11-pixel description.
+/// The head of a section: Paneflow's `kit::section_head`.
 ///
-/// Paneflow's `section_title`, two pixels in from the card edge so the letters
-/// line up with the curve of the corner below them rather than with its box.
+/// An 11-pixel medium label with an optional 12-pixel hint under it, inset so
+/// its letters line up with the text of the rows in the card below. Paneflow
+/// sets both in its tertiary ink, the text color at 0.42; here they take the
+/// muted color, which is the nearest ink that still clears 4.5:1 on the page.
 pub fn section_title(title: impl Into<SharedString>, description: Option<SharedString>) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(2.0))
-        .px(px(2.0))
+        .gap(px(4.0))
+        .px(TEXT_INSET)
         .pb(EYEBROW_GAP)
         .child(
             div()
-                .text_size(text::BODY_EMPHASIS)
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(color::TEXT.hsla())
+                .text_size(text::LABEL_SM)
+                .line_height(text::LINE_XS)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(color::TEXT_MUTED.hsla())
                 .child(title.into()),
         )
         .children(description.map(|description| {
             div()
-                .text_size(text::LABEL_SM)
+                .text_size(text::BODY)
+                .line_height(text::LINE_SM)
                 .text_color(color::TEXT_MUTED.hsla())
                 .child(description)
         }))
 }
 
-/// The label over a block that needs no description: Paneflow's
-/// `section_header`, 11 pixels in the muted color.
+/// The head of a section that needs no hint.
 pub fn eyebrow(label: impl Into<SharedString>) -> Div {
-    div()
-        .px(px(2.0))
-        .pb(EYEBROW_GAP)
-        .text_size(text::LABEL_SM)
-        .text_color(color::TEXT_MUTED.hsla())
-        .child(label.into())
+    section_title(label, None)
 }
 
-/// The line between two settings in one card: the border color at half, as
-/// Paneflow's `hairline`.
+/// The line between two rows of one card: `kit::rule`, edge to edge.
 pub fn hairline() -> Div {
     div()
         .flex_none()
         .h(px(1.0))
         .w_full()
-        .bg(color::SEPARATOR.alpha(0.5))
+        .bg(color::CARD_EDGE.hsla())
 }
 
 /// Side of an icon drawn inline with text, in logical pixels.
@@ -330,23 +326,11 @@ pub fn select_chevron() -> Svg {
     .flex_none()
 }
 
-/// The disclosure chevron of a collapsible row.
-pub fn chevron(open: bool, color: Hsla) -> Svg {
-    let name = if open {
-        Icon::ChevronDown
-    } else {
-        Icon::ChevronRight
-    };
-    icon(name, ICON_SIZE, color).flex_none()
-}
-
 /// The card a block draws on, without its heading.
 ///
-/// Paneflow's `setting_card`: the card role under a continuous corner of 20,
-/// no outline and no shadow. A card is told apart from the panel under it by
-/// its luminance, which is how every surface of the shell separates.
-///
-/// The fill is the first child, so whatever the caller adds paints over it.
+/// Paneflow's `kit::group`: the card fill under a circular corner of 12, inside
+/// a one-pixel edge of the text color at 0.04. No shadow: a card is told apart
+/// from the page by its luminance and its edge.
 pub fn panel_surface() -> Div {
     div()
         .relative()
@@ -357,16 +341,41 @@ pub fn panel_surface() -> Div {
         .gap(space::MD)
         .px(CARD_PADDING_X)
         .py(CARD_PADDING_Y)
-        .child(squircle::fill(CARD_RADIUS, color::PANEL.hsla()))
+        .rounded(CARD_RADIUS)
+        .bg(color::PANEL.hsla())
+        .border_1()
+        .border_color(color::CARD_EDGE.hsla())
 }
 
-/// The same card, for content that is a list of rows or of settings.
+/// The label a control without visible text shows under the pointer.
 ///
-/// The rows carry their own inset, their own highlight and their own corner,
-/// so the card only keeps the few pixels that make a row's corner concentric
-/// with its own.
-pub fn row_panel() -> Div {
-    panel_surface().p(CARD_ROW_INSET).gap(px(2.0))
+/// Paneflow's tooltip in the Classic shape: the title band color inside a
+/// one-pixel border, 8 by 6 of padding, a 12-pixel label. An icon-only control
+/// carries one so that what it does is never only a glyph.
+pub struct Tooltip(SharedString);
+
+impl Render for Tooltip {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        div()
+            .font_family(crate::theme::UI_FONT)
+            .px(space::SM)
+            .py(px(6.0))
+            .rounded(px(6.0))
+            .bg(color::RAIL.hsla())
+            .border_1()
+            .border_color(color::SEPARATOR.hsla())
+            .text_size(text::BODY)
+            .text_color(color::TEXT.hsla())
+            .child(self.0.clone())
+    }
+}
+
+/// A tooltip builder for [`StatefulInteractiveElement::tooltip`].
+pub fn tooltip(
+    label: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView + 'static {
+    let label: SharedString = label.into();
+    move |_, cx| cx.new(|_| Tooltip(label.clone())).into()
 }
 
 /// How urgent a [`Note`] is.
@@ -410,26 +419,34 @@ impl Note {
         }
     }
 
-    /// Paneflow's callout: the card surface, a one-pixel edge in the severity
-    /// color, a radius of 8, and the severity spelled out ahead of the message.
+    /// Paneflow's callout: a card-colored strip inside a one-pixel edge of the
+    /// severity color, radius 8, a 14-pixel glyph and the severity spelled out
+    /// ahead of the message, so it is never carried by color alone.
     pub fn render(self) -> Div {
         let accent = self.level.color();
+        let glyph = match self.level {
+            NoteLevel::Info => Icon::InfoCircle,
+            NoteLevel::Warning | NoteLevel::Critical => Icon::AlertTriangle,
+        };
         div()
             .flex()
+            .items_start()
             .w_full()
             .min_w_0()
-            .gap(px(10.0))
-            .px(space::LG)
-            .py(space::MD)
+            .gap(space::SM)
+            .px(px(14.0))
+            .py(px(10.0))
             .rounded(RADIUS)
             .bg(color::PANEL.hsla())
             .border_1()
-            .border_color(accent.hsla())
+            .border_color(accent.alpha(0.6))
             .text_size(text::BODY)
+            .line_height(text::LINE_SM)
+            .child(icon(glyph, px(14.0), accent.hsla()).flex_none().mt(px(1.0)))
             .child(
                 div()
                     .flex_none()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(accent.hsla())
                     .child(self.level.label()),
             )

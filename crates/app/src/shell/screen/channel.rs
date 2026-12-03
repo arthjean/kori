@@ -1,82 +1,54 @@
 // SPDX-FileCopyrightText: 2026 Arthur Jean
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! One cooling channel as a line, with its controls one activation away.
+//! What the Cooling screen shows of each channel, and the curve that drives
+//! it.
 //!
-//! Collapsed, the line is readback only: what the channel is doing, from which
-//! temperature source, in what mode. Opening it reveals the controls for that
-//! channel alone, so the curve editor never has to ask which channel it is
-//! editing.
+//! Three tiles across the head of the screen say what the hardware is doing
+//! now: the coolant the curve is steered by, and what the pump and the fan
+//! report. Under them, one curve at a time, switched above the plot.
 //!
-//! Every reading on the line comes from the hardware rather than from the
-//! pending edit. A row that still names the previous program after a mode
-//! change is a write that has not landed, and that is exactly what this line
-//! has to be able to say.
-//!
-//! The row itself is built from the pieces in [`super::row`], which the
-//! Lighting screen assembles too. This module wrote its own copy of them until
-//! three of its comments were identical, character for character, to the ones
-//! next door.
+//! Every reading on a tile comes from the hardware rather than from the
+//! pending edit. A tile that still names the previous program after an edit
+//! is a write that has not landed, and that is exactly what it has to be able
+//! to say.
 
-use gpui::{Context, Div, Pixels, SharedString, div, prelude::*, px};
+use gpui::{
+    Context, Div, Hsla, Stateful, div, linear_color_stop, linear_gradient, prelude::*, relative,
+};
 
 use kori_core::KRAKEN_BASE;
-use kori_core::profile::{Channel, MAX_DUTY, MAX_DUTY_PERCENT, duty_to_percent};
-use kori_core::telemetry::{MetricView, PwmMode, SafetyAlert};
+use kori_core::profile::{Channel, duty_to_percent};
+use kori_core::telemetry::{
+    LIQUID_CRITICAL_C, MetricView, PwmMode, SafetyAlert, format_temperature,
+};
 
-use crate::components::{ControlState, CurveEditor, Slider, chevron};
+use crate::assets::Icon;
+use crate::components::chart::{grouped, ramp};
+use crate::components::{Button, ButtonVariant, ControlState, CurveEditor, icon, panel_surface};
 use crate::cooling::CoolingMode;
 use crate::shell::Shell;
-use crate::theme::{META_SEPARATOR, color, numeric_font, space, text};
+use crate::theme::{
+    DEGREE_C, GLYPH_TILE_ICON, META_SEPARATOR, METER_HEIGHT, RADIUS, color, numeric_font, space,
+    text,
+};
 
-use super::row::{ROW_DETAIL_INDENT, row_hover_fill, row_shell, row_target};
-use super::tab::{COOLING_OFFSET_CURVE, COOLING_OFFSET_DUTY, cooling_row_tab};
+use super::segment::{segment, segmented};
+use super::tab::{COOLING_TAB_USE_CURVE, cooling_editor_tab, cooling_switch_tab};
 use super::write::WriteTarget;
 
-/// Width reserved for one readback on a channel row, label and value together.
-///
-/// A floor rather than a fixed width, and for the same reason: an intrinsic
-/// width puts `RPM 964` and `RPM 1785` in different columns, and the two rows
-/// then read as two layouts. A floor still lets a reading longer than the target
-/// size allows for push the column out instead of being clipped by it, which is
-/// what the 200% interface scale needs.
-pub const COOLING_READBACK_WIDTH: Pixels = px(124.0);
-/// A compact labeled readback with its freshness qualifier.
-fn readback(label: &'static str, view: &MetricView<f32>, format: impl Fn(f32) -> String) -> Div {
-    let (value, qualifier) = match view {
-        MetricView::Fresh { value } => (format(*value), None),
-        MetricView::Stale { value, .. } => (format(*value), Some("Stale")),
-        MetricView::Unavailable { .. } => ("--".to_string(), Some("N/A")),
-    };
+/// Where the coolant tile's meter starts: the floor the overview dial uses,
+/// so the two say the same thing about the same reading.
+const LIQUID_FLOOR_C: f32 = 20.0;
 
-    div()
-        .flex()
-        .flex_none()
-        .items_baseline()
-        .gap(space::XS)
-        .child(
-            div()
-                .text_size(text::LABEL_SM)
-                .text_color(color::TEXT_MUTED.hsla())
-                .child(label),
-        )
-        .child(
-            div()
-                .font(numeric_font())
-                .text_color(if qualifier == Some("N/A") {
-                    color::TEXT_DISABLED.hsla()
-                } else {
-                    color::TEXT.hsla()
-                })
-                .child(value),
-        )
-        .children(qualifier.map(|qualifier| {
-            div()
-                .text_size(text::LABEL_SM)
-                .text_color(color::WARNING.hsla())
-                .child(qualifier)
-        }))
+/// The glyph a channel is drawn with, wherever it is named on this screen.
+pub fn channel_icon(channel: Channel) -> Icon {
+    match channel {
+        Channel::Pump => Icon::Droplet,
+        Channel::Fan => Icon::Propeller,
+    }
 }
+
 /// What the device says a channel is running, in the words of the mode select.
 ///
 /// Read back from the hardware rather than taken from the pending edit. A row
@@ -95,14 +67,153 @@ fn reported_program(mode: Option<PwmMode>, percent: Option<f32>) -> String {
         (Some(PwmMode::Curve), _) => "Onboard curve".to_string(),
     }
 }
+/// A reading as a tile writes it: its value and whether that value is current.
+fn tile_value(
+    view: &MetricView<f32>,
+    format: impl Fn(f32) -> String,
+) -> (String, Option<&'static str>) {
+    match view {
+        MetricView::Fresh { value } => (format(*value), None),
+        MetricView::Stale { value, .. } => (format(*value), Some("Stale")),
+        MetricView::Unavailable { .. } => ("--".to_string(), Some("N/A")),
+    }
+}
+
+/// A thin bar under a reading, filled on the overview dials' ramp.
+///
+/// The same ramp the dials climb, read on the same scale, so a pump at full
+/// speed wears the ice a full dial does. `None` is no reading: an empty track
+/// rather than one at zero.
+fn meter(share: Option<f32>) -> Div {
+    let track = div()
+        .w_full()
+        .h(METER_HEIGHT)
+        .rounded(METER_HEIGHT)
+        .bg(color::CONTROL_HOVER.hsla());
+    match share.map(|share| share.clamp(0.0, 1.0)) {
+        Some(share) if share > 0.0 => {
+            track.child(div().h_full().w(relative(share)).rounded(METER_HEIGHT).bg(
+                linear_gradient(
+                    90.0,
+                    linear_color_stop(color::GAUGE[0].hsla(), 0.0),
+                    linear_color_stop(ramp(share), 1.0),
+                ),
+            ))
+        }
+        _ => track,
+    }
+}
+
+/// One tile of the status row: what it measures, the reading, a meter, and a
+/// line saying what the reading is doing.
+fn tile(
+    glyph: Icon,
+    name: &'static str,
+    (value, qualifier): (String, Option<&'static str>),
+    unit: &'static str,
+    share: Option<f32>,
+    caption: (String, Hsla),
+) -> Div {
+    let current = qualifier.is_none();
+    panel_surface()
+        .flex_1()
+        .min_w(gpui::px(160.0))
+        .gap(space::SM)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(space::SM)
+                .text_size(text::BODY)
+                .text_color(color::TEXT_MUTED.hsla())
+                .child(icon(glyph, GLYPH_TILE_ICON, color::TEXT_MUTED.hsla()).flex_none())
+                .child(name),
+        )
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap(space::XS)
+                .child(
+                    div()
+                        .text_size(text::READING)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .font(numeric_font())
+                        .text_color(if current {
+                            color::TEXT.hsla()
+                        } else {
+                            color::TEXT_MUTED.hsla()
+                        })
+                        .child(value),
+                )
+                .child(
+                    div()
+                        .text_size(text::LABEL_SM)
+                        .text_color(color::TEXT_MUTED.hsla())
+                        .child(unit),
+                )
+                .children(qualifier.map(|word| {
+                    div()
+                        .text_size(text::LABEL_SM)
+                        .text_color(color::WARNING.hsla())
+                        .child(word)
+                })),
+        )
+        .child(meter(share.filter(|_| current)))
+        .child(
+            div()
+                .text_size(text::LABEL_SM)
+                .text_color(caption.1)
+                .truncate()
+                .child(caption.0),
+        )
+}
+
 impl Shell {
-    /// One channel as a single line, with its controls one activation away.
-    pub(crate) fn channel_row(
-        &self,
-        channel: Channel,
-        write: &ControlState,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// The status row: the coolant, then each channel as the hardware reports
+    /// it.
+    pub(crate) fn cooling_tiles(&self) -> Div {
+        let now = self.now_unix_ms;
+        let liquid = self.metrics.liquid.view(now);
+        let critical = self
+            .link
+            .alerts()
+            .iter()
+            .any(|alert| matches!(alert, SafetyAlert::LiquidCritical { .. }));
+        let coolant = tile(
+            Icon::Temperature,
+            "Coolant",
+            tile_value(&liquid, format_temperature),
+            DEGREE_C.trim_start(),
+            liquid
+                .copied()
+                .map(|value| (value - LIQUID_FLOOR_C) / (LIQUID_CRITICAL_C - LIQUID_FLOOR_C)),
+            if critical {
+                (
+                    "Critical: above the limit".to_string(),
+                    color::DANGER.hsla(),
+                )
+            } else {
+                (
+                    format!("Limit {LIQUID_CRITICAL_C:.0}{DEGREE_C}"),
+                    color::TEXT_MUTED.hsla(),
+                )
+            },
+        );
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(space::MD)
+            .w_full()
+            .min_w_0()
+            .child(coolant)
+            .child(self.channel_tile(Channel::Pump))
+            .child(self.channel_tile(Channel::Fan))
+    }
+
+    /// One channel as the hardware reports it: its speed, its duty on the
+    /// meter, and the program it says it is running.
+    fn channel_tile(&self, channel: Channel) -> Div {
         let now = self.now_unix_ms;
         let metrics = self.metrics.channel(channel);
         let rpm = metrics.rpm.view(now);
@@ -111,283 +222,239 @@ impl Shell {
         let confirmed_percent = self
             .kraken()
             .and_then(|kraken| kraken.channel(channel).duty_percent());
-        let alerts: Vec<SafetyAlert> = self
+        let stalled = self
             .link
             .channel_alerts(channel)
             .into_iter()
-            .cloned()
-            .collect();
-        let open = self.rows.cooling.contains(channel);
-
-        row_shell(open)
-            .child(
-                row_target(
-                    SharedString::from(format!("cooling-row-{}", channel.label().to_lowercase())),
-                    cooling_row_tab(channel),
-                )
-                .flex_wrap()
-                .gap(space::MD)
-                .w_full()
-                .min_w_0()
-                // The head carries two lines, so it needs air of its own: at
-                // the pointer-target floor alone the pair would sit flush
-                // against the top and bottom of the row.
-                .py(space::XS)
-                // The whole line is the target, unlike a lighting row: nothing
-                // sits on it but readouts, so there is no control a press could
-                // have been aimed at instead.
-                .hover(|this| this.bg(row_hover_fill()))
-                .child(chevron(open, color::TEXT_MUTED.hsla()))
-                .child(
-                    // Two lines where there was one: what the channel is,
-                    // and what it has been told to do. The second line is
-                    // the reported mode, not the pending edit, so a row that
-                    // still says "Onboard" after a mode change is a write
-                    // that has not landed rather than a stale label.
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_none()
-                        .gap(px(1.0))
-                        .child(
-                            div()
-                                .text_size(text::BODY_EMPHASIS)
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_color(color::TEXT.hsla())
-                                .child(channel.label()),
-                        )
-                        .child(
-                            div()
-                                .text_size(text::LABEL_SM)
-                                .text_color(color::TEXT_MUTED.hsla())
-                                .child(reported_program(mode, confirmed_percent)),
-                        ),
-                )
-                .child(div().flex_1().min_w_0())
-                .child(
-                    div()
-                        .flex_none()
-                        .min_w(COOLING_READBACK_WIDTH)
-                        .child(readback("RPM", &rpm, |value| format!("{value:.0}"))),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .min_w(COOLING_READBACK_WIDTH)
-                        .child(readback(
-                            "PWM",
-                            &duty.map(|value| f32::from(*value)),
-                            move |value| {
-                                // The percentage comes from the reported duty,
-                                // not from the pending edit: this line is
-                                // readback, not intent.
-                                match confirmed_percent {
-                                    Some(percent) => format!("{value:.0} ({percent:.0}%)"),
-                                    None => format!("{value:.0}"),
-                                }
-                            },
-                        )),
-                )
-                .children(alerts.into_iter().map(|alert| {
-                    div()
-                        .flex_none()
-                        .text_size(text::LABEL_SM)
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(color::DANGER.hsla())
-                        .child(match alert {
-                            SafetyAlert::ChannelStalled { .. } => "Critical: not turning",
-                            SafetyAlert::LiquidCritical { .. } => "Critical: coolant",
-                        })
-                }))
-                .on_click(cx.listener(move |shell, _, _, cx| {
-                    shell.rows.toggle_cooling(channel);
-                    // A popover anchored to the row that just moved would
-                    // be left pointing at nothing.
-                    shell.interaction.dismiss();
-                    cx.notify();
-                })),
+            .any(|alert| matches!(alert, SafetyAlert::ChannelStalled { .. }));
+        let share = confirmed_percent
+            .map(|percent| percent / 100.0)
+            .or_else(|| duty.copied().map(|duty| f32::from(duty) / 255.0));
+        let caption = if stalled {
+            ("Critical: not turning".to_string(), color::DANGER.hsla())
+        } else {
+            let program = reported_program(mode, confirmed_percent);
+            (
+                match (mode, confirmed_percent) {
+                    // A fixed duty already names its percentage.
+                    (Some(PwmMode::Fixed), _) | (_, None) => program,
+                    (_, Some(percent)) => format!("{program} {META_SEPARATOR} {percent:.0}%"),
+                },
+                color::TEXT_MUTED.hsla(),
             )
-            .when(open, |this| {
-                this.child(self.channel_detail(channel, write, cx))
-            })
+        };
+        tile(
+            channel_icon(channel),
+            channel.label(),
+            tile_value(&rpm, grouped),
+            "rpm",
+            share,
+            caption,
+        )
     }
 
-    /// What the open row reveals: the curve, plus the stepper the mode uses.
-    ///
-    /// The curve is editable whenever the hardware accepts one, not only while
-    /// the curve mode is selected: an edit sends nothing, and the first one
-    /// selects that mode itself. What gates it is the channel's own curve
-    /// capability, for the same reason the duty channels are gated separately.
-    fn channel_detail(
-        &self,
-        channel: Channel,
-        write: &ControlState,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let base = cooling_row_tab(channel);
-        let curve_state =
+    /// The curve editor: which channel, what its curve calls for now, and the
+    /// plot. When the hardware runs another program, the card says so first
+    /// and offers to hand it the curve.
+    pub(crate) fn curve_card(&self, cx: &mut Context<Self>) -> Div {
+        let channel = self.rows.curve();
+        let state =
             self.link
                 .cooling_state(KRAKEN_BASE, channel.curve_capability(), self.now_unix_ms);
-
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .min_w_0()
-            .gap(space::MD)
-            .pb(space::MD)
-            .pl(ROW_DETAIL_INDENT)
-            .when(self.cooling.mode == CoolingMode::Fixed, |this| {
-                this.child(self.duty_slider(channel, write, base + COOLING_OFFSET_DUTY, cx))
-            })
-            .child(self.curve_editor(channel, curve_state, base + COOLING_OFFSET_CURVE, cx))
-    }
-
-    /// The fixed duty of one channel, as a slider the pointer drags.
-    ///
-    /// A track rather than the pair of steppers this used to be. The value runs
-    /// over a hundred settings and the steppers moved one of them per press, so
-    /// reaching the other end of the range took thirty activations and the
-    /// control that did it was three boxes and a trailing sentence on one line.
-    /// The track is one object, it says where the value sits without being read,
-    /// and it is the same control the Lighting rows already carry.
-    ///
-    /// The keyboard keeps the precision the steppers had: Left and Right move a
-    /// single percentage point, which is exactly one setting on the device, and
-    /// Home and End reach the ends of the accepted range in one press.
-    fn duty_slider(
-        &self,
-        channel: Channel,
-        write: &ControlState,
-        tab_index: isize,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let target = self.cooling.duty(channel);
-        let percent = duty_to_percent(target);
-        let floor = duty_to_percent(channel.min_duty());
-        let enabled = write.is_enabled();
-
-        let mut slider = Slider::new(
-            SharedString::from(format!("{}-duty", channel.label().to_lowercase())),
-            "Fixed duty",
-            f32::from(percent),
-        )
-        // In percent, not in raw duty: the driver stores a percentage, so a
-        // track over 0-255 would offer two hundred and fifty-six positions for
-        // a hundred settings and most moves would change nothing.
-        .range(f32::from(floor), f32::from(MAX_DUTY_PERCENT))
-        .unit("%")
-        .state(write.clone())
-        .tab_index(tab_index);
-        if let Some(sink) = self.interaction.duty_sink(channel, enabled) {
-            slider = slider.bounds_sink(sink);
-        }
-
-        let control = slider.render().when(enabled, |slider| {
-            slider.on_key_down(
-                cx.listener(move |shell, event: &gpui::KeyDownEvent, _, cx| {
-                    let steps = match event.keystroke.key.as_str() {
-                        "left" | "down" => -1,
-                        "right" | "up" => 1,
-                        "home" => i16::from(floor) - i16::from(percent),
-                        "end" => i16::from(MAX_DUTY_PERCENT) - i16::from(percent),
-                        _ => return,
-                    };
-                    shell.cooling.adjust_duty(channel, steps);
-                    shell.schedule_write(WriteTarget::Cooling, cx);
-                }),
-            )
-        });
-
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .min_w_0()
-            .gap(space::XS)
-            .child(control)
-            .child(
-                // What the caption cannot hold: the byte the device is actually
-                // being told, and the floor this channel refuses to go under.
-                // Under the track rather than beside it, so the track keeps the
-                // width it needs to be aimed at.
-                div()
-                    .font(numeric_font())
-                    .text_size(text::LABEL_SM)
-                    .text_color(color::TEXT_MUTED.hsla())
-                    .child(format!(
-                        "{target}/{MAX_DUTY} {META_SEPARATOR} accepted {floor} to \
-                         {MAX_DUTY_PERCENT}%",
-                    )),
-            )
-    }
-
-    /// The curve of one channel and everything that drives it.
-    fn curve_editor(
-        &self,
-        channel: Channel,
-        state: ControlState,
-        tab_index: isize,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let nodes = *self.cooling.curve(channel);
-        let node = self.rows.node(channel);
-        let editable = state.is_enabled();
-        let refusal = state.message().cloned();
-        let mut curve_editor = CurveEditor::new(nodes)
-            .selected(node)
-            .state(state)
-            .tab_index(tab_index);
-        if let Some(sink) = self.interaction.curve_sink(channel, editable) {
-            curve_editor = curve_editor.bounds_sink(sink);
-        }
         let liquid_c = self
             .kraken()
             .and_then(|kraken| kraken.liquid_temperature_c.copied());
+        // What the curve commands at the coolant temperature right now: the
+        // point of the program in force, read from the same interpolation the
+        // daemon writes.
+        let now = liquid_c.and_then(|celsius| {
+            self.cooling
+                .curve(channel)
+                .interpolate()
+                .duty_at(celsius)
+                .map(|duty| (celsius, duty_to_percent(duty)))
+        });
 
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .min_w_0()
-            .gap(space::SM)
-            .children(refusal.map(|reason| {
+        panel_surface()
+            .gap(space::MD)
+            .children(self.foreign_program(state.is_enabled(), cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap(space::SM)
+                    .w_full()
+                    .child(self.curve_switch(channel, cx))
+                    .children(now.map(|(celsius, percent)| {
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(space::XS)
+                            .text_size(text::LABEL_SM)
+                            .text_color(color::TEXT_MUTED.hsla())
+                            .child(format!("At {}{DEGREE_C}", format_temperature(celsius)))
+                            .child(
+                                div()
+                                    .text_size(text::BODY_EMPHASIS)
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font(numeric_font())
+                                    .text_color(color::TEXT.hsla())
+                                    .child(format!("{percent}%")),
+                            )
+                    })),
+            )
+            .children(state.message().cloned().map(|reason| {
                 div()
                     .text_size(text::LABEL_SM)
                     .text_color(color::TEXT_MUTED.hsla())
                     .child(reason)
             }))
-            .child(
-                curve_editor
-                    .liquid(liquid_c)
-                    .render()
-                    // The pointer part of the drag is not handled here. It is
-                    // handled by the window, for the reason the brightness
-                    // slider already is: a drag routinely leaves the control
-                    // that started it, and a plot that only hears its own
-                    // hitbox both stutters at the edge and never sees the
-                    // release, which leaves the node stuck to the cursor.
-                    .when(editable, |plot| {
-                        plot.on_key_down(cx.listener(
-                            move |shell, event: &gpui::KeyDownEvent, _, cx| {
-                                match event.keystroke.key.as_str() {
-                                    "left" => {
-                                        shell.rows.step_node(channel, -1);
-                                        cx.notify();
-                                    }
-                                    "right" => {
-                                        shell.rows.step_node(channel, 1);
-                                        cx.notify();
-                                    }
-                                    "up" => shell.adjust_curve_node(channel, 1, cx),
-                                    "down" => shell.adjust_curve_node(channel, -1, cx),
-                                    _ => {}
-                                }
-                            },
-                        ))
-                    })
-                    .into_any_element(),
+            .child(self.curve_editor(channel, state.clone(), liquid_c, cx))
+            .when(state.is_enabled(), |card| {
+                card.child(
+                    div()
+                        .text_size(text::LABEL_SM)
+                        .text_color(color::TEXT_MUTED.hsla())
+                        .child("Drag a point, or use the arrow keys."),
+                )
+            })
+    }
+
+    /// The line a curve card opens with when the hardware runs something
+    /// other than a curve.
+    ///
+    /// The firmware's own program is what the daemon falls back to and what
+    /// the built-in safe profile holds, and a fixed speed can still arrive from
+    /// `korictl` or a stored profile. Showing the curve alone at those times
+    /// would claim the device follows it. Moving a point already hands it the
+    /// curve; the button does the same without changing one.
+    fn foreign_program(&self, enabled: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let running = match self.cooling.mode {
+            CoolingMode::Curve => return None,
+            CoolingMode::Onboard => "The Kraken is running its own program.",
+            CoolingMode::Fixed => "The Kraken is holding a fixed speed.",
+        };
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(space::SM)
+                .w_full()
+                .px(space::MD)
+                .py(space::SM)
+                .rounded(RADIUS)
+                .bg(color::SWITCH.alpha(color::OFFER_WASH))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(space::SM)
+                        .min_w_0()
+                        .text_size(text::BODY)
+                        .text_color(color::TEXT.hsla())
+                        .child(
+                            icon(Icon::InfoCircle, GLYPH_TILE_ICON, color::ACCENT.hsla())
+                                .flex_none(),
+                        )
+                        .child(running),
+                )
+                .child(
+                    Button::new("cooling-use-curve", "Use this curve")
+                        .variant(ButtonVariant::Primary)
+                        .state(if enabled {
+                            ControlState::Enabled
+                        } else {
+                            ControlState::disabled("Writing is not available.")
+                        })
+                        .tab_index(COOLING_TAB_USE_CURVE)
+                        .render()
+                        .when(enabled, |button| {
+                            button.on_click(cx.listener(|shell, _, _, cx| {
+                                shell.cooling.set_mode(CoolingMode::Curve);
+                                shell.schedule_write(WriteTarget::Cooling, cx);
+                            }))
+                        }),
+                ),
+        )
+    }
+
+    /// Pump or fan: which curve the plot shows.
+    fn curve_switch(&self, shown: Channel, cx: &mut Context<Self>) -> Div {
+        let mut segments = Vec::new();
+        for channel in [Channel::Pump, Channel::Fan] {
+            let chosen = channel == shown;
+            let ink = if chosen {
+                color::TEXT.hsla()
+            } else {
+                color::TEXT_MUTED.hsla()
+            };
+            segments.push(
+                segment(
+                    format!("curve-switch-{}", channel.label().to_lowercase()),
+                    channel.label(),
+                    Some(
+                        icon(channel_icon(channel), GLYPH_TILE_ICON - gpui::px(2.0), ink)
+                            .into_any_element(),
+                    ),
+                    chosen,
+                    true,
+                    cooling_switch_tab(channel),
+                )
+                .on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.rows.show_curve(channel);
+                    cx.notify();
+                })),
+            );
+        }
+        segmented(segments)
+    }
+
+    /// The curve of one channel and the keys that edit it.
+    fn curve_editor(
+        &self,
+        channel: Channel,
+        state: ControlState,
+        liquid_c: Option<f32>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let nodes = *self.cooling.curve(channel);
+        let editable = state.is_enabled();
+        let mut editor = CurveEditor::new(nodes)
+            .selected(self.rows.node(channel))
+            .state(state)
+            .liquid(liquid_c)
+            .tab_index(cooling_editor_tab(channel));
+        if let Some(sink) = self.interaction.curve_sink(channel, editable) {
+            editor = editor.bounds_sink(sink);
+        }
+        // The pointer part of the drag is not handled here. It is handled by
+        // the window, for the reason the brightness slider already is: a drag
+        // routinely leaves the control that started it, and a plot that only
+        // hears its own hitbox both stutters at the edge and never sees the
+        // release, which leaves the node stuck to the cursor.
+        editor.render().when(editable, |plot| {
+            plot.on_key_down(
+                cx.listener(move |shell, event: &gpui::KeyDownEvent, _, cx| {
+                    match event.keystroke.key.as_str() {
+                        "left" => {
+                            shell.rows.step_node(channel, -1);
+                            cx.notify();
+                        }
+                        "right" => {
+                            shell.rows.step_node(channel, 1);
+                            cx.notify();
+                        }
+                        "up" => shell.adjust_curve_node(channel, 1, cx),
+                        "down" => shell.adjust_curve_node(channel, -1, cx),
+                        _ => {}
+                    }
+                }),
             )
+        })
     }
 
     /// Move the node the keyboard is on, and arrange for the write it implies.
@@ -401,8 +468,6 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Bounds, Point};
-    use kori_core::profile::duty_from_percent;
 
     #[test]
     fn a_channel_row_names_the_program_the_device_reports_not_the_one_pending() {
@@ -427,33 +492,5 @@ mod tests {
         // A mode nothing answered for is said to be unreported rather than
         // shown as the safe-looking default, which would be a fabricated fact.
         assert_eq!(reported_program(None, Some(50.0)), "Mode not reported");
-    }
-
-    #[test]
-    fn a_duty_track_spans_the_range_the_channel_actually_accepts() {
-        // The pump refuses to stop, so its track starts at its floor instead of
-        // carrying a fifth of its length that no press can reach. Both ends of
-        // the track have to be values the daemon would take.
-        for channel in [Channel::Pump, Channel::Fan] {
-            let floor = duty_to_percent(channel.min_duty());
-            let track = Bounds {
-                origin: Point {
-                    x: px(0.0),
-                    y: px(0.0),
-                },
-                size: gpui::size(px(200.0), px(22.0)),
-            };
-            for (x, expected) in [(px(-40.0), floor), (px(400.0), MAX_DUTY_PERCENT)] {
-                let percent = Slider::value_at(
-                    track,
-                    Point { x, y: px(10.0) },
-                    f32::from(floor),
-                    f32::from(MAX_DUTY_PERCENT),
-                );
-                let duty = duty_from_percent(percent.round() as u8);
-                assert_eq!(duty_to_percent(duty), expected, "{channel:?} at {x:?}");
-                assert!(duty >= channel.min_duty());
-            }
-        }
     }
 }

@@ -21,19 +21,20 @@
 
 use gpui::{Div, FontWeight, Hsla, SharedString, div, prelude::*, px};
 
-use kori_core::history::{HistoryMetric, HistoryReply, Summary};
+use kori_core::history::{HistoryMetric, HistoryReply};
 use kori_core::telemetry::{
     LIQUID_CRITICAL_C, MetricView, format_binary_bytes, format_temperature,
 };
 
 use crate::components::chart::{self, Plotted, RadialGauge, Scale, SeriesChart};
-use crate::components::{
-    DeviceHealth, DeviceRow, Note, NoteLevel, eyebrow, panel_surface, section_title,
-};
+use crate::components::{DeviceHealth, DeviceRow, Note, NoteLevel, eyebrow, panel_surface};
 use crate::feed::{HistoryState, TREND_METRICS, TREND_STEP_S, TREND_WINDOW_S};
 use crate::link::DeviceSummary;
 use crate::shell::Shell;
-use crate::theme::{Color, DEGREE_C, DEVICE_LINE_HEIGHT, color, numeric_font, space, text};
+use crate::theme::{
+    Color, DEGREE_C, DEVICE_LINE_HEIGHT, LEGEND_GAP, LEGEND_KEY, TEXT_INSET, color, numeric_font,
+    space, text,
+};
 
 use super::{block, screen};
 
@@ -63,11 +64,9 @@ pub enum Trend {
     Waiting,
     /// The daemon has recorded less than one point.
     Starting,
-    /// Points to draw: one series per [`TREND_METRICS`] entry, oldest first,
-    /// with the daemon's summary of the window beside each.
+    /// Points to draw: one series per [`TREND_METRICS`] entry, oldest first.
     Drawn {
         series: [Vec<Option<f32>>; 3],
-        summaries: [Option<Summary>; 3],
         scale: Scale,
     },
     /// Why there is nothing to draw, in operator language.
@@ -102,33 +101,14 @@ impl Trend {
             let skip = avg.len().saturating_sub(TREND_POINTS);
             avg[skip..].to_vec()
         };
-        let summary = |metric: HistoryMetric| {
-            reply
-                .metrics
-                .get(&metric)
-                .and_then(|history| history.summary)
-        };
         let series = TREND_METRICS.map(points);
-        let summaries = TREND_METRICS.map(summary);
         let readings: Vec<f32> = series.iter().flatten().flatten().copied().collect();
         let scale = if readings.is_empty() {
             default_scale()
         } else {
-            Scale::nice(readings, 4, None)
+            Scale::nice(readings, 3, None)
         };
-        Self::Drawn {
-            series,
-            summaries,
-            scale,
-        }
-    }
-
-    /// The daemon's summary of one metric over the window, when it has one.
-    fn summary(&self, index: usize) -> Option<&Summary> {
-        match self {
-            Self::Drawn { summaries, .. } => summaries.get(index)?.as_ref(),
-            _ => None,
-        }
+        Self::Drawn { series, scale }
     }
 }
 
@@ -175,57 +155,41 @@ fn readout(view: &MetricView<f32>, format: impl Fn(f32) -> String) -> String {
     view.copied().map_or_else(|| "--".to_string(), format)
 }
 
-/// One series of the legend: its key, its name, where it is now, and what the
-/// daemon says about the window.
+/// One series of the legend: its key, its name, and where it is now.
 ///
 /// The value is in the text color and the series color stays on the key: a
-/// number never wears the color of its line.
-fn legend_item(
-    name: &'static str,
-    key: Hsla,
-    view: &MetricView<f32>,
-    summary: Option<&Summary>,
-    format: impl Fn(f32) -> String,
-) -> Div {
+/// number never wears the color of its line. The window's average and peak
+/// are not written: the line itself shows both, and the legend reads as one
+/// row instead of three.
+fn legend_item(name: &'static str, key: Hsla, view: &MetricView<f32>) -> Div {
     let now = match (view.copied(), view.qualifier()) {
-        (Some(value), Some(word)) => format!("{} {word}", format(value)),
+        (Some(value), Some(word)) => format!("{} {word}", celsius(value)),
         (None, Some(word)) => word.to_string(),
-        (Some(value), None) => format(value),
+        (Some(value), None) => celsius(value),
         (None, None) => "--".to_string(),
     };
-    let window: Vec<String> = summary.map_or_else(
-        || vec!["No reading in this window".to_string()],
-        |summary| window_figures(summary, &format).to_vec(),
-    );
     div()
         .flex()
-        .flex_col()
-        .gap(px(2.0))
-        .min_w(px(132.0))
+        .flex_none()
+        .items_center()
+        .gap(LEGEND_GAP)
+        .whitespace_nowrap()
         .child(
             div()
-                .flex()
-                .items_center()
-                .gap(space::SM)
-                .child(
-                    div()
-                        .flex_none()
-                        .w(px(12.0))
-                        .h(px(2.0))
-                        .rounded(px(1.0))
-                        .bg(key),
-                )
-                .child(
-                    div()
-                        .text_size(text::LABEL_SM)
-                        .text_color(color::TEXT_MUTED.hsla())
-                        .child(name),
-                ),
+                .flex_none()
+                .size(LEGEND_KEY)
+                .rounded(LEGEND_KEY)
+                .bg(key),
         )
         .child(
             div()
-                .pl(px(20.0))
-                .text_size(text::TITLE)
+                .text_size(text::LABEL_SM)
+                .text_color(color::TEXT_MUTED.hsla())
+                .child(name),
+        )
+        .child(
+            div()
+                .text_size(text::BODY_EMPHASIS)
                 .font_weight(FontWeight::MEDIUM)
                 .font(numeric_font())
                 .text_color(if view.copied().is_some() && !view.is_stale() {
@@ -235,35 +199,6 @@ fn legend_item(
                 })
                 .child(now),
         )
-        .child(
-            div()
-                .pl(px(20.0))
-                .flex()
-                .flex_wrap()
-                .gap_x(space::SM)
-                .text_size(text::LABEL_SM)
-                .font(numeric_font())
-                .text_color(color::TEXT_MUTED.hsla())
-                .children(
-                    window
-                        .into_iter()
-                        .map(|figure| div().whitespace_nowrap().child(figure)),
-                ),
-        )
-}
-
-/// The legend's average and peak, each one a unit that never wraps.
-///
-/// At 1280x720 the line used to break after "Peak", leaving the word at the end
-/// of one line and its value at the start of the next. A no-break space does
-/// not prevent that: GPUI 0.2.2 treats every character that is not a word
-/// character as a break opportunity (`text_system/line_wrapper.rs`). Each
-/// figure is therefore its own element, and the row wraps between them.
-fn window_figures(summary: &Summary, format: &impl Fn(f32) -> String) -> [String; 2] {
-    [
-        format!("Avg {}", format(summary.avg)),
-        format!("Peak {}", format(summary.max)),
-    ]
 }
 
 fn legend(items: impl IntoIterator<Item = Div>) -> Div {
@@ -271,7 +206,7 @@ fn legend(items: impl IntoIterator<Item = Div>) -> Div {
         .flex()
         .flex_wrap()
         .gap_x(space::XL)
-        .gap_y(space::MD)
+        .gap_y(space::SM)
         .w_full()
         .min_w_0()
         .children(items)
@@ -332,8 +267,8 @@ fn gauge(
 
 /// The series of the chart, in [`TREND_METRICS`] order: legend name and color.
 const TREND_SERIES: [(&str, Color); 3] = [
-    ("CPU package", color::SERIES_CPU),
-    ("GPU core", color::SERIES_GPU),
+    ("CPU", color::SERIES_CPU),
+    ("GPU", color::SERIES_GPU),
     ("Coolant", color::SERIES_COOLANT),
 ];
 
@@ -406,17 +341,15 @@ impl Shell {
                 )),
         );
 
+        // The key above the plot, where the eye starts, and the plot under it.
         let temperatures = panel_surface()
-            .child(self.temperature_chart().render())
             .child(legend(
                 [&cpu_temperature, &gpu_temperature, &liquid]
                     .into_iter()
                     .zip(TREND_SERIES)
-                    .enumerate()
-                    .map(|(index, (view, (name, key)))| {
-                        legend_item(name, key.hsla(), view, self.trend.summary(index), celsius)
-                    }),
-            ));
+                    .map(|(view, (name, key))| legend_item(name, key.hsla(), view)),
+            ))
+            .child(self.temperature_chart().render());
 
         screen(
             "Monitoring",
@@ -431,23 +364,7 @@ impl Shell {
             .render()
         }))
         .child(block(eyebrow("Overview"), overview))
-        .child(block(
-            section_title(
-                "Temperatures",
-                Some("CPU package, GPU core and the coolant in the loop.".into()),
-            ),
-            temperatures,
-        ))
-        .child(
-            div()
-                .px(px(2.0))
-                .text_size(text::LABEL_SM)
-                .text_color(color::TEXT_MUTED.hsla())
-                .child(
-                    "Recorded by the background service in memory only. \
-                     It restarts empty with the service.",
-                ),
-        )
+        .child(block(eyebrow("Temperatures"), temperatures))
     }
 
     /// What the chart area says instead of a line, when it says anything.
@@ -523,7 +440,13 @@ impl Shell {
     /// described a property of the process, not a state of the hardware. That
     /// policy is stated where it is enforced, in `ALLOWLIST`.
     fn device_strip(&self) -> Option<Div> {
-        let strip = div().flex().flex_col().w_full().min_w_0().gap(space::XS);
+        let strip = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .min_w_0()
+            .px(TEXT_INSET)
+            .gap(space::XS);
         let rows = self.link.device_rows();
 
         // Nothing supported at all is itself the exception, and the one case
@@ -566,21 +489,6 @@ mod tests {
             driver: "kraken2023".to_string(),
             health,
         }
-    }
-
-    #[test]
-    fn the_legend_keeps_each_figure_with_its_label() {
-        let summary = Summary {
-            min: 40.0,
-            avg: 70.9,
-            max: 78.1,
-            last: 50.8,
-            samples: 900,
-        };
-        assert_eq!(
-            window_figures(&summary, &celsius),
-            ["Avg 70.9 \u{00b0}C", "Peak 78.1 \u{00b0}C"]
-        );
     }
 
     #[test]

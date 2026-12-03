@@ -247,8 +247,18 @@ impl Shell {
         match domain {
             Domain::Cooling => pending || self.sent.is_some() || drag.is_some_and(Drag::is_cooling),
             Domain::Lighting(channel) => {
+                // A channel gesture moves the channel it is on, and every
+                // channel when the editor shows all of them.
+                let every = self.rows.lighting_focus().is_none();
                 pending
-                    || matches!(drag, Some(Drag::Brightness { row: LightingRow::Channel(held), .. }) if held == channel)
+                    || match drag {
+                        Some(Drag::Brightness {
+                            row: LightingRow::Channel(held),
+                            ..
+                        })
+                        | Some(Drag::Hue { channel: held, .. }) => every || held == channel,
+                        _ => false,
+                    }
             }
             Domain::Panel => {
                 pending

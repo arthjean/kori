@@ -13,7 +13,7 @@ Everything runs locally: no account, no cloud, no telemetry, zero network reques
 
 [Website →](https://kori.arthurjean.com)
 
-![The monitoring screen, showing CPU, GPU, memory and Kraken readings, each with its own history](./docs/screenshots/monitoring.png)
+![The monitoring screen, showing CPU, GPU, memory and coolant dials over a 15-minute temperature chart](./docs/screenshots/monitoring.png)
 
 ## Supported hardware
 
@@ -26,9 +26,9 @@ Any other NZXT device is detected and read. Every write stays disabled with its 
 
 Your own machine's answer is one command: `korid --capabilities` reads sysfs, opens no socket, and redacts serials. [`docs/capability-record.json`](./docs/capability-record.json) is what it produced here.
 
-![The cooling screen, showing pump and fan cards over a liquid-temperature curve with its nodes](./docs/screenshots/cooling.png)
+![The cooling screen, showing the coolant, pump and fan readings and the curve editor](./docs/screenshots/cooling.png)
 
-![The lighting screen, showing three controller channels and the Kraken panel playing an animation](./docs/screenshots/lighting.png)
+![The lighting screen, showing the channel switch with each channel drawn as a small lit ring, the mode switch and the panel preview](./docs/screenshots/lighting.png)
 
 ## Install
 

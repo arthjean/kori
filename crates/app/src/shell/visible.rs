@@ -31,7 +31,7 @@ use crate::link::DeviceSummary;
 
 use super::screen::monitoring::Trend;
 use super::sync::Domain;
-use super::{Destination, Shell};
+use super::{Destination, SettingsPage, Shell};
 
 /// One reading as a screen presents it: the value, the word for its
 /// freshness, and the sentence an unavailable one carries.
@@ -88,6 +88,7 @@ enum Screen {
         notices: Vec<Option<String>>,
     },
     Settings {
+        page: SettingsPage,
         facts: Vec<(String, String)>,
     },
 }
@@ -114,6 +115,7 @@ impl Shell {
                 Destination::Cooling => self.cooling_key(),
                 Destination::Lighting => self.lighting_key(),
                 Destination::Settings => Screen::Settings {
+                    page: self.settings_page,
                     facts: self
                         .settings_facts()
                         .into_iter()

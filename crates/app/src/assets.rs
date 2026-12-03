@@ -26,8 +26,6 @@ use gpui::{AssetSource, SharedString};
 /// icon exists here or it cannot be requested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
-    ChevronDown,
-    ChevronRight,
     /// The mark on the chosen row of a menu.
     Check,
     /// The up-and-down chevron at the right edge of a select trigger.
@@ -38,19 +36,30 @@ pub enum Icon {
     Snowflake,
     /// Lighting, in the rail.
     Bulb,
-    /// Settings, in the rail.
+    /// Settings, at the foot of the rail.
     Settings,
-    /// A lighting channel the controller answered an accessory for, at the head
-    /// of its row.
-    Windmill,
-    /// A lighting channel that answered nothing, in the same place.
-    CircleDashed,
-    /// The panel, at the head of the LCD row.
-    Photo,
+    /// `Back to the app`, at the head of the Settings navigation.
+    ArrowLeft,
+    /// The Service page of Settings.
+    Server,
+    /// The Devices page of Settings.
+    Cpu,
+    /// The Diagnostics page of Settings.
+    FileExport,
+    /// The About page of Settings, and a note that informs.
+    InfoCircle,
+    /// A note that warns, and the offline banner of the rail.
+    AlertTriangle,
     /// The dim end of a brightness slider.
     SunLow,
     /// The bright end of one.
     SunHigh,
+    /// The pump.
+    Droplet,
+    /// The fan.
+    Propeller,
+    /// The coolant temperature.
+    Temperature,
     /// Minimize, in the title bar.
     WindowMinimize,
     /// Maximize, in the title bar.
@@ -62,20 +71,24 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 17] = [
-        Self::ChevronDown,
-        Self::ChevronRight,
+    pub const ALL: [Icon; 21] = [
         Self::Check,
         Self::Selector,
         Self::ChartLine,
         Self::Snowflake,
         Self::Bulb,
         Self::Settings,
-        Self::Windmill,
-        Self::CircleDashed,
-        Self::Photo,
+        Self::ArrowLeft,
+        Self::Server,
+        Self::Cpu,
+        Self::FileExport,
+        Self::InfoCircle,
+        Self::AlertTriangle,
         Self::SunLow,
         Self::SunHigh,
+        Self::Droplet,
+        Self::Propeller,
+        Self::Temperature,
         Self::WindowMinimize,
         Self::WindowMaximize,
         Self::WindowRestore,
@@ -85,23 +98,27 @@ impl Icon {
     /// The asset path GPUI resolves for this icon.
     pub fn path(self) -> &'static str {
         match self {
-            Self::ChevronDown => "icons/chevron-down.svg",
-            Self::ChevronRight => "icons/chevron-right.svg",
             Self::Check => "icons/check.svg",
             Self::Selector => "icons/selector.svg",
             Self::ChartLine => "icons/chart-line.svg",
             Self::Snowflake => "icons/snowflake.svg",
             Self::Bulb => "icons/bulb.svg",
             Self::Settings => "icons/settings.svg",
-            Self::Windmill => "icons/windmill.svg",
-            Self::CircleDashed => "icons/circle-dashed.svg",
-            Self::Photo => "icons/photo.svg",
+            Self::ArrowLeft => "icons/arrow-left.svg",
+            Self::Server => "icons/server.svg",
+            Self::Cpu => "icons/cpu.svg",
+            Self::FileExport => "icons/file-export.svg",
+            Self::InfoCircle => "icons/info-circle.svg",
+            Self::AlertTriangle => "icons/alert-triangle.svg",
             Self::SunLow => "icons/sun-low.svg",
             Self::SunHigh => "icons/sun-high.svg",
-            Self::WindowMinimize => "icons/window/minimize.svg",
-            Self::WindowMaximize => "icons/window/maximize.svg",
-            Self::WindowRestore => "icons/window/restore.svg",
-            Self::WindowClose => "icons/window/close.svg",
+            Self::Droplet => "icons/droplet.svg",
+            Self::Propeller => "icons/propeller.svg",
+            Self::Temperature => "icons/temperature.svg",
+            Self::WindowMinimize => "icons/caption/minus-sign.svg",
+            Self::WindowMaximize => "icons/caption/square.svg",
+            Self::WindowRestore => "icons/caption/copy-01.svg",
+            Self::WindowClose => "icons/caption/cancel-01.svg",
         }
     }
 }
@@ -110,18 +127,10 @@ impl Icon {
 ///
 /// Tabler Icons, MIT, recorded in `REUSE.toml` and kept byte-identical to
 /// upstream so the annotation there stays checkable against the source. The
-/// four glyphs under `icons/window/` are this project's own, drawn on the same
-/// 16-pixel grid: no icon set ships the exact minimize, maximize, restore and
-/// close marks a desktop caption bar expects.
+/// four caption glyphs under `icons/caption/` are Hugeicons, MIT as well, and
+/// the same files Paneflow draws its caption buttons with, named after their
+/// Hugeicons icon.
 const ASSETS: &[(&str, &[u8])] = &[
-    (
-        "icons/chevron-down.svg",
-        include_bytes!("../assets/icons/chevron-down.svg"),
-    ),
-    (
-        "icons/chevron-right.svg",
-        include_bytes!("../assets/icons/chevron-right.svg"),
-    ),
     (
         "icons/check.svg",
         include_bytes!("../assets/icons/check.svg"),
@@ -144,16 +153,37 @@ const ASSETS: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/settings.svg"),
     ),
     (
-        "icons/windmill.svg",
-        include_bytes!("../assets/icons/windmill.svg"),
+        "icons/arrow-left.svg",
+        include_bytes!("../assets/icons/arrow-left.svg"),
     ),
     (
-        "icons/circle-dashed.svg",
-        include_bytes!("../assets/icons/circle-dashed.svg"),
+        "icons/server.svg",
+        include_bytes!("../assets/icons/server.svg"),
+    ),
+    ("icons/cpu.svg", include_bytes!("../assets/icons/cpu.svg")),
+    (
+        "icons/file-export.svg",
+        include_bytes!("../assets/icons/file-export.svg"),
     ),
     (
-        "icons/photo.svg",
-        include_bytes!("../assets/icons/photo.svg"),
+        "icons/info-circle.svg",
+        include_bytes!("../assets/icons/info-circle.svg"),
+    ),
+    (
+        "icons/alert-triangle.svg",
+        include_bytes!("../assets/icons/alert-triangle.svg"),
+    ),
+    (
+        "icons/droplet.svg",
+        include_bytes!("../assets/icons/droplet.svg"),
+    ),
+    (
+        "icons/propeller.svg",
+        include_bytes!("../assets/icons/propeller.svg"),
+    ),
+    (
+        "icons/temperature.svg",
+        include_bytes!("../assets/icons/temperature.svg"),
     ),
     (
         "icons/sun-low.svg",
@@ -164,20 +194,20 @@ const ASSETS: &[(&str, &[u8])] = &[
         include_bytes!("../assets/icons/sun-high.svg"),
     ),
     (
-        "icons/window/minimize.svg",
-        include_bytes!("../assets/icons/window/minimize.svg"),
+        "icons/caption/minus-sign.svg",
+        include_bytes!("../assets/icons/caption/minus-sign.svg"),
     ),
     (
-        "icons/window/maximize.svg",
-        include_bytes!("../assets/icons/window/maximize.svg"),
+        "icons/caption/square.svg",
+        include_bytes!("../assets/icons/caption/square.svg"),
     ),
     (
-        "icons/window/restore.svg",
-        include_bytes!("../assets/icons/window/restore.svg"),
+        "icons/caption/copy-01.svg",
+        include_bytes!("../assets/icons/caption/copy-01.svg"),
     ),
     (
-        "icons/window/close.svg",
-        include_bytes!("../assets/icons/window/close.svg"),
+        "icons/caption/cancel-01.svg",
+        include_bytes!("../assets/icons/caption/cancel-01.svg"),
     ),
 ];
 

@@ -14,122 +14,61 @@ use gpui::{Div, PathPromptOptions, div, prelude::*};
 use gpui::{Context, Pixels, px};
 use kori_core::KRAKEN_BASE;
 use kori_core::capability::CapabilityId;
-use kori_core::display::{DisplayMode, LcdMetric};
+use kori_core::display::{DisplayError, DisplayMode, LcdMetric};
 
-use crate::assets::Icon;
-use crate::components::{Button, ButtonVariant, ControlState, Note, NoteLevel, SelectOption};
+use crate::components::{
+    Button, ButtonVariant, ControlState, Note, NoteLevel, SelectOption, panel_surface,
+};
 use crate::display::{DisplayColorField, DisplayEditor};
 use crate::feed::{Command, now_unix_ms};
 use crate::shell::Shell;
 use crate::shell::sync::Domain;
 use crate::theme::{color, space, text};
 
-use super::row::ROW_DETAIL_INDENT;
-use super::row::{LightingRow, RowLine, RowNote, row_thumbnail};
-use super::swatch::ColorPicker;
-use super::tab::{
-    LCD_OFFSET_COLOR_BASE, LCD_OFFSET_IMAGE, LCD_OFFSET_METRIC_ONE, LCD_OFFSET_RESUME,
-    ROW_OFFSET_MODE,
-};
+use super::lighting::field;
+use super::row::LightingRow;
+use super::segment::{segment, segmented};
+use super::swatch::panel_color_label;
+use super::tab::LightingTabs;
 use super::write::WriteTarget;
-use super::{SelectField, SelectId, field_line};
+use super::{SelectField, SelectId};
 
 /// Width of the preview column, wide enough for the panel plus its padding.
 pub const PREVIEW_COLUMN_WIDTH: Pixels = px(276.0);
+/// Narrowest the settings beside the preview get before they wrap under it.
+const SETTINGS_MIN_WIDTH: Pixels = px(260.0);
+/// Narrowest one reading select gets before the second wraps under it.
+const READING_MIN_WIDTH: Pixels = px(124.0);
 
 impl Shell {
-    /// The panel as a single line, with its editor one press away.
-    pub(crate) fn lcd_row(&self, base: isize, cx: &mut Context<Self>) -> Div {
+    /// The panel: its mode across the top, then the picture the daemon would
+    /// send beside the settings that make it.
+    pub(crate) fn panel_card(&self, tabs: LightingTabs, cx: &mut Context<Self>) -> Div {
         let frame = self.link.control_state(KRAKEN_BASE, CapabilityId::LcdFrame);
         let editor = self.lcd.editor().clone();
-        let panel = self
-            .link
-            .status()
-            .and_then(|status| status.display.panel.clone());
+        let enabled = frame.is_enabled();
 
-        let subtitle = match self
-            .link
-            .status()
-            .and_then(|status| status.display.committed.clone())
-        {
-            Some(preset) => format!(
-                "{} at {}, {}%",
-                preset.mode.label(),
-                preset.orientation.label(),
-                preset.brightness.percent()
-            ),
-            None => match &panel {
-                Some(panel) => {
-                    format!("{}x{} panel, nothing sent yet", panel.width, panel.height)
-                }
-                None => "no panel has answered".to_string(),
-            },
-        };
+        let mut modes = Vec::with_capacity(DisplayMode::ALL.len());
+        for (index, mode) in DisplayMode::ALL.into_iter().enumerate() {
+            let element = segment(
+                format!("lcd-mode-{}", mode.key()),
+                mode.label(),
+                None,
+                editor.mode == mode,
+                enabled,
+                tabs.lcd_mode(index),
+            );
+            modes.push(if enabled {
+                element.on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.interaction.dismiss();
+                    shell.lcd.edit(|editor| editor.mode = mode);
+                    shell.schedule_write(WriteTarget::Lighting(LightingRow::Lcd), cx);
+                }))
+            } else {
+                element
+            });
+        }
 
-        let background = crate::components::parse_hex_color(
-            self.lcd.editor().color_text(DisplayColorField::Background),
-        )
-        .ok();
-
-        self.device_row(
-            LightingRow::Lcd,
-            RowLine {
-                thumbnail: row_thumbnail(background, Icon::Photo, true),
-                title: "LCD display".to_string(),
-                // The panel keeps a second line where a channel does not: what
-                // it is showing is a mode, an orientation and a brightness,
-                // which is a sentence rather than a fragment, and there is one
-                // panel row instead of a list of them to keep even.
-                note: Some(RowNote::Sentence(subtitle)),
-                brightness: editor.brightness,
-                // Moving the slider is what sends the brightness now, so the
-                // panel's own refusal belongs on it. It used to sit on the
-                // Apply button alone, which left an operable control in front
-                // of a panel nothing can be written to.
-                write: frame.clone(),
-                mode: self.select(
-                    SelectField {
-                        id: SelectId::LcdMode,
-                        // Every mode the vocabulary carries, in the order it
-                        // declares them. The screen used to keep a list of its
-                        // own, from when image mode had no control that could
-                        // name a file and was left out; it holds the same four
-                        // in the same order now, which is a second copy of a
-                        // fact core already states.
-                        options: DisplayMode::ALL
-                            .into_iter()
-                            .map(|mode| SelectOption::new(mode.key(), mode.label()))
-                            .collect(),
-                        selected: editor.mode.key().to_string(),
-                        state: frame.clone(),
-                        tab_index: base + ROW_OFFSET_MODE,
-                    },
-                    cx,
-                    |shell, value, cx| {
-                        let Some(mode) = DisplayMode::from_key(value) else {
-                            return;
-                        };
-                        shell.lcd.edit(|editor| editor.mode = mode);
-                        shell.schedule_write(WriteTarget::Lighting(LightingRow::Lcd), cx);
-                    },
-                ),
-                tab_index: base,
-            },
-            self.is_open(LightingRow::Lcd)
-                .then(|| self.lcd_detail(base, &editor, frame, cx)),
-            cx,
-        )
-    }
-
-    /// What the open panel row reveals: the fields on the left, the frame the
-    /// daemon would send on the right.
-    fn lcd_detail(
-        &self,
-        base: isize,
-        editor: &DisplayEditor,
-        frame: ControlState,
-        cx: &mut Context<Self>,
-    ) -> Div {
         // A stopped stream is the one state on this screen an edit cannot
         // clear: the transfer failed without anything about the preset
         // changing, so nothing an automatic write watches has moved. It takes
@@ -139,148 +78,156 @@ impl Shell {
             .link
             .status()
             .and_then(|status| status.display.faulted.clone())
-            .filter(|_| frame.is_enabled());
+            .filter(|_| enabled);
 
         // Whatever the current picture is: one frame of a compiled animation,
         // or the dial rendered from the preset and the last readings. Both are
-        // built when something they are made of moves rather than here, so this
-        // repaint copies bytes that already exist. The preview ages with
-        // telemetry exactly as the panel does, from the same samples the daemon
-        // renders against.
+        // built when something they are made of moves rather than here, so
+        // this repaint copies bytes that already exist.
         let film = self.lcd.film();
         let picture = self.lcd.picture().map(<[u8]>::to_vec);
-        // The side of that picture, so the disc is drawn at the frame's own
-        // resolution instead of scaled to a fixed one.
         let picture_side = self.lcd.picture_side();
 
-        // One grid, two columns wide: slot 1 on the left, slot 2 on the right,
-        // one line per thing being chosen. Built here rather than inside the
-        // element tree because a `map` closure would have to hold the mutable
-        // context borrow across calls, which the 2024 edition's capture rules
-        // reject.
-        let mut lines: Vec<Div> = Vec::new();
-        if editor.mode.uses_readings() {
-            let mut controls = Vec::new();
-            for slot in 0..editor.mode.reading_slots() {
-                controls.push(self.metric_select(
-                    slot,
+        let slots = editor.mode.reading_slots();
+        let mut settings = div()
+            .flex()
+            .flex_col()
+            .gap(space::LG)
+            .flex_1()
+            .min_w(SETTINGS_MIN_WIDTH)
+            .child(field(
+                "Brightness",
+                self.brightness_slider(
+                    LightingRow::Lcd,
+                    editor.brightness,
                     frame.clone(),
-                    base + LCD_OFFSET_METRIC_ONE + slot as isize,
+                    tabs.lcd_brightness(),
                     cx,
-                ));
+                ),
+            ));
+        if slots > 0 {
+            let mut readings = Vec::new();
+            for slot in 0..slots {
+                readings.push(
+                    div()
+                        .flex_1()
+                        .min_w(READING_MIN_WIDTH)
+                        .child(self.metric_select(slot, frame.clone(), tabs.lcd_metric(slot), cx)),
+                );
             }
-            lines.push(field_line(controls));
+            settings = settings.child(field(
+                if slots > 1 { "Readings" } else { "Reading" },
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(space::SM)
+                    .w_full()
+                    .children(readings),
+            ));
         }
-        // The colors follow in the same grid, paired by role: the band of both
-        // readings on one line, then what each fades to, then their text, then
-        // the panel's own background. A line the current mode draws nothing for
-        // is absent rather than empty.
-        for (line, fields) in DisplayColorField::ALL.chunks(2).enumerate() {
-            let mut controls = Vec::new();
-            for (column, field) in fields.iter().enumerate() {
-                if !field.is_used_by(editor.mode) {
-                    continue;
-                }
-                let index = (line * 2 + column) as isize;
-                controls.push(self.color_picker(
-                    ColorPicker::Panel(*field),
-                    frame.clone(),
-                    base + LCD_OFFSET_COLOR_BASE + index,
-                    cx,
-                ));
+        let mut chips = Vec::new();
+        for (index, field_kind) in DisplayColorField::ALL.into_iter().enumerate() {
+            if !field_kind.is_used_by(editor.mode) {
+                continue;
             }
-            if !controls.is_empty() {
-                lines.push(field_line(controls));
-            }
+            chips.push(self.color_chip(
+                field_kind,
+                panel_color_label(field_kind, slots),
+                frame.clone(),
+                tabs.lcd_color(index),
+                cx,
+            ));
+        }
+        if !chips.is_empty() {
+            settings = settings.child(field(
+                "Colors",
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(space::SM)
+                    .w_full()
+                    .children(chips),
+            ));
         }
         if editor.mode.uses_image() {
-            lines.push(self.image_field(editor, film, frame.clone(), base + LCD_OFFSET_IMAGE, cx));
+            settings = settings.child(field(
+                "Picture",
+                self.image_field(&editor, film, frame.clone(), tabs.lcd_image(), cx),
+            ));
         }
+        settings = settings
+            .children(
+                editor
+                    .preset()
+                    .err()
+                    // A file that cannot be read is named the same way a color
+                    // that cannot be parsed is. The preset error comes first:
+                    // it is the one that stops the frame before the picture is
+                    // even looked for.
+                    .or_else(|| self.lcd.picture_error().cloned())
+                    // Except a file not chosen yet: "No file chosen" beside the
+                    // picker already says so, and a warning over an empty
+                    // field reads as a fault where nothing went wrong.
+                    .filter(|error| *error != DisplayError::ImagePathMissing)
+                    .map(|error| Note::new(NoteLevel::Warning, error.to_string()).render()),
+            )
+            .children(faulted.map(|reason| {
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(space::SM)
+                    .child(
+                        Button::new("lcd-resume", "Resume display")
+                            .variant(ButtonVariant::Primary)
+                            .tab_index(tabs.lcd_resume())
+                            .render()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.interaction.dismiss();
+                                this.resume_display(cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(text::LABEL_SM)
+                            .text_color(color::WARNING.hsla())
+                            .child(format!("The panel stopped updating: {reason}")),
+                    )
+            }))
+            .children(frame.message().map(|reason| {
+                div()
+                    .text_size(text::LABEL_SM)
+                    .text_color(color::WARNING.hsla())
+                    .child(reason.to_string())
+            }));
 
-        div()
-            .flex()
-            .flex_wrap()
-            .items_start()
+        panel_surface()
             .gap(space::LG)
-            .w_full()
-            .min_w_0()
-            .pb(space::MD)
-            .pl(ROW_DETAIL_INDENT)
+            .child(field("Mode", segmented(modes)))
             .child(
                 div()
                     .flex()
-                    .flex_col()
-                    .flex_1()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(space::XL)
+                    .w_full()
                     .min_w_0()
-                    // Every field is the same width and every line the same
-                    // gap, so the labels line up down both columns and the
-                    // screen reads as one form rather than as three panels.
-                    .gap(space::MD)
-                    .children(lines)
-                    .children(
-                        editor
-                            .preset()
-                            .err()
-                            // A file that cannot be read is named the same way
-                            // a color that cannot be parsed is. The preset
-                            // error comes first: it is the one that stops the
-                            // frame before the picture is even looked for.
-                            .or_else(|| self.lcd.picture_error().cloned())
-                            .map(|error| Note::new(NoteLevel::Warning, error.to_string()).render()),
+                    .child(
+                        // Fixed rather than sized to content, so the settings
+                        // beside it keep their width.
+                        div().flex_none().w(PREVIEW_COLUMN_WIDTH).child(
+                            crate::preview::panel_frame(
+                                picture,
+                                picture_side,
+                                self.lcd.preview().background,
+                            ),
+                        ),
                     )
-                    .children(faulted.map(|reason| {
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .pt(space::SM)
-                            .gap(space::SM)
-                            .child(
-                                Button::new("lcd-resume", "Resume display")
-                                    .variant(ButtonVariant::Primary)
-                                    .tab_index(base + LCD_OFFSET_RESUME)
-                                    .render()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        // Acting on the panel dismisses any
-                                        // open popover, so a swatch list never
-                                        // hides the result.
-                                        this.interaction.dismiss();
-                                        this.resume_display(cx);
-                                    })),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(text::LABEL_SM)
-                                    .text_color(color::WARNING.hsla())
-                                    .child(format!("The panel stopped updating: {reason}")),
-                            )
-                    }))
-                    .children(frame.message().map(|reason| {
-                        div()
-                            .text_size(text::LABEL_SM)
-                            .text_color(color::WARNING.hsla())
-                            .child(reason.to_string())
-                    })),
+                    .child(settings),
             )
-            .child(
-                // Fixed rather than sized to content, so the two field columns
-                // beside it keep their width: at 920 logical pixels there is
-                // room for both and the disc, and nothing has to be clipped to
-                // decide which. One entry point whatever the mode: the branch
-                // that used to sit here was the seam between a picture that was
-                // compiled and one that was rendered inline, and there is no
-                // longer one of each.
-                div()
-                    .flex_none()
-                    .w(PREVIEW_COLUMN_WIDTH)
-                    .child(crate::preview::panel_frame(
-                        picture,
-                        picture_side,
-                        self.lcd.preview().background,
-                    )),
-            )
+            .children(self.change_notice(Domain::Panel))
     }
 
     /// The file picker, and what it currently holds.

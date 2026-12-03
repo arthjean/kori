@@ -153,11 +153,23 @@ the glass rather than asserted to. Neither extracts pixels from the other.
 - A control that cannot act is `ControlState::Disabled { reason }` with operator
   language. Disabled is how the product refuses an unproven write; it is never
   decorative.
+- Do not restate in a caption what a control already shows: a "Last sent" line
+  under a mode switch that marks Off says Off twice.
 - UI work also passes: Wayland and X11, 920x640 and 1280x720, 100% and 200%
   scale, the screen completed by keyboard alone, and a capture committed under
   `docs/screenshots/` showing the screen as the change leaves it. A capture that
   outlives the interface it shows is deleted with it, not kept as history: it
   documents an interface nobody can reach.
+- The shell reproduces Paneflow's Classic chrome with its Cursor Dark colors.
+  Take every value from Paneflow's source (`app/sidebar/`, `settings/chrome.rs`,
+  `window_chrome/csd.rs`, `app/constants.rs`), never from a capture or from
+  this desktop's settings: the caption buttons once went on the leading edge
+  because GNOME's button layout says so, while Paneflow always draws them
+  trailing. Check the painted shape against Paneflow's, not the constants:
+  every row value once matched while a focus ring reserved inside the row
+  kept its wash 4 pixels short, so lit rows stood 6 apart instead of 2. A
+  value Kori cannot take as is (a width that breaks 920x640, a control Kori
+  has no use for) is a stated divergence in the code beside it.
 - Steer by `RssAnon` (budget 110 MiB) and cold start (700 ms median over 5
   launches). Total `VmRSS` is a non-regression ceiling dominated by the GPU
   driver mappings, not an optimization target.

@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Arthur Jean
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Settings screen: local paths, versions and diagnostics.
+//! The Settings pages: the service, the devices, diagnostics and the product.
 //!
 //! The permanent home of the provenance the monitoring strip does not carry.
-//! One row per fact, in a label-and-value shape, because that is what these
-//! are: static facts an operator reads once, or quotes in a report.
+//! One row per fact, its name over its value, because that is what these are:
+//! static facts an operator reads once, or quotes in a report. Each page is
+//! laid out in Paneflow's Settings grammar: a heading, then sections of cards.
 
 use gpui::{Div, SharedString, div, prelude::*};
 
-use crate::components::{eyebrow, section_title};
-use crate::shell::Shell;
+use crate::components::eyebrow;
 use crate::shell::visible::configuration_fact;
-use crate::theme::{META_SEPARATOR, UNOFFICIAL_NOTICE, color, text};
+use crate::shell::{SettingsPage, Shell};
+use crate::theme::{META_SEPARATOR, PRODUCT_NAME, UNOFFICIAL_NOTICE};
 
 use super::{block, screen, setting_card, setting_row};
 
@@ -86,31 +87,38 @@ impl Shell {
                 .map(|(label, value)| setting_row(label, value))
                 .collect::<Vec<_>>()
         };
-        let service = rows(self.service_facts());
-        let devices = rows(self.device_settings());
 
-        screen("Settings", "Local paths, versions and diagnostics.")
-            .child(block(eyebrow("Service"), setting_card(service)))
-            .child(block(
-                section_title(
-                    "Devices",
-                    Some("Only the two allowlisted devices are ever opened.".into()),
-                ),
-                setting_card(devices),
-            ))
-            .child(block(
-                eyebrow("Diagnostics"),
-                setting_card([div()
-                    .debug_selector(|| "settings-diagnostics".to_string())
-                    .child(setting_row("Export", DIAGNOSTICS_HINT))]),
-            ))
-            .child(
-                div()
-                    .px(gpui::px(2.0))
-                    .text_size(text::LABEL_SM)
-                    .text_color(color::TEXT_MUTED.hsla())
-                    .child(UNOFFICIAL_NOTICE),
+        match self.settings_page {
+            SettingsPage::Service => screen(
+                "Service",
+                "The background service this window reads from and writes through.",
             )
+            .child(block(
+                eyebrow("Connection"),
+                setting_card(rows(self.service_facts())),
+            )),
+            SettingsPage::Devices => screen(
+                "Devices",
+                "Only the two allowlisted devices are ever opened.",
+            )
+            .child(block(
+                eyebrow("Detected"),
+                setting_card(rows(self.device_settings())),
+            )),
+            SettingsPage::Diagnostics => {
+                screen("Diagnostics", "What to attach when you report a problem.").child(block(
+                    eyebrow("Export"),
+                    setting_card([div()
+                        .debug_selector(|| "settings-diagnostics".to_string())
+                        .child(setting_row("Export a report", DIAGNOSTICS_HINT))]),
+                ))
+            }
+            SettingsPage::About => screen("About", "Which build this is, and what it is not.")
+                .child(block(
+                    eyebrow(PRODUCT_NAME),
+                    setting_card(rows(about_facts())),
+                )),
+        }
     }
 
     /// Every device and everything known about it, for the diagnostics screen.
@@ -147,4 +155,13 @@ impl Shell {
             })
             .collect()
     }
+}
+
+/// What the About page states: the build and its standing.
+pub(crate) fn about_facts() -> Vec<(SharedString, SharedString)> {
+    vec![
+        ("Version".into(), env!("CARGO_PKG_VERSION").into()),
+        ("License".into(), "GPL-3.0-or-later".into()),
+        ("Affiliation".into(), UNOFFICIAL_NOTICE.into()),
+    ]
 }

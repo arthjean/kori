@@ -19,7 +19,7 @@ use kori_app::shell::{Shell, key_bindings};
 use kori_app::startup::{
     EXIT_AFTER_FIRST_FRAME_ENV, StartupTrace, detect_backend_from_env, is_enabled,
 };
-use kori_app::theme::{APP_ID, PRODUCT_NAME, WINDOW_HEIGHT, WINDOW_WIDTH};
+use kori_app::theme::{APP_ID, PRODUCT_NAME, opening_size};
 use kori_core::ipc::socket_path_from_env;
 
 fn main() -> ExitCode {
@@ -77,7 +77,8 @@ fn main() -> ExitCode {
                 eprintln!("{PRODUCT_NAME}: the bundled interface face did not load: {error}");
             }
 
-            let bounds = Bounds::centered(None, size(WINDOW_WIDTH, WINDOW_HEIGHT), cx);
+            let display = cx.primary_display().map(|display| display.bounds().size);
+            let bounds = Bounds::centered(None, opening_size(display), cx);
             let window = cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),

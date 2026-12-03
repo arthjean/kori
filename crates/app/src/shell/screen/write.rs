@@ -73,9 +73,25 @@ impl WriteTarget {
 pub fn write_is_held_back(target: WriteTarget, drag: Option<Drag>, in_flight: bool) -> bool {
     match target {
         WriteTarget::Cooling => drag.is_some_and(Drag::is_cooling) || in_flight,
-        WriteTarget::Lighting(row) => {
-            matches!(drag, Some(Drag::Brightness { row: held, .. }) if held == row)
-        }
+        // A gesture on a channel can be moving every channel at once, when
+        // the editor shows all of them, so it holds back every channel's write
+        // rather than guessing which ones it reaches. The panel is apart.
+        WriteTarget::Lighting(LightingRow::Lcd) => matches!(
+            drag,
+            Some(Drag::Brightness {
+                row: LightingRow::Lcd,
+                ..
+            })
+        ),
+        WriteTarget::Lighting(LightingRow::Channel(_)) => matches!(
+            drag,
+            Some(
+                Drag::Brightness {
+                    row: LightingRow::Channel(_),
+                    ..
+                } | Drag::Hue { .. }
+            )
+        ),
     }
 }
 /// When each pending edit should leave the process.
@@ -134,21 +150,15 @@ mod tests {
             },
             size: gpui::size(px(200.0), px(22.0)),
         };
-        let duty = Drag::Duty {
-            channel: Channel::Pump,
-            track,
-        };
         let brightness = Drag::Brightness {
             row: LightingRow::Channel(1),
             track,
         };
 
         assert!(!write_is_held_back(WriteTarget::Cooling, None, false));
-        // Either cooling gesture holds it back, not just the curve. A timer
-        // that fired mid-drag wrote the value under the cursor and then wrote
-        // again on release: two commands for one gesture, and a duty nobody
-        // chose.
-        assert!(write_is_held_back(WriteTarget::Cooling, Some(duty), false));
+        // A curve gesture holds it back. A timer that fired mid-drag wrote the
+        // value under the cursor and then wrote again on release: two commands
+        // for one gesture, and a duty nobody chose.
         assert!(write_is_held_back(
             WriteTarget::Cooling,
             Some(Drag::Curve {
@@ -164,8 +174,9 @@ mod tests {
             "one write in flight at a time, or an outcome lands against the wrong program"
         );
 
-        // A brightness drag is not a cooling gesture, and holds back only the
-        // row it is actually on.
+        // A brightness drag is not a cooling gesture. On a channel it holds
+        // back every channel, which it may be moving together, and never the
+        // panel.
         assert!(!write_is_held_back(
             WriteTarget::Cooling,
             Some(brightness),
@@ -176,8 +187,13 @@ mod tests {
             Some(brightness),
             false
         ));
-        assert!(!write_is_held_back(
+        assert!(write_is_held_back(
             WriteTarget::Lighting(LightingRow::Channel(2)),
+            Some(brightness),
+            false
+        ));
+        assert!(!write_is_held_back(
+            WriteTarget::Lighting(LightingRow::Lcd),
             Some(brightness),
             false
         ));

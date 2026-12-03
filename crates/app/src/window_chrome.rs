@@ -5,9 +5,9 @@
 //!
 //! The window asks the compositor for client-side decorations, so nothing else
 //! draws a title bar, a border or a resize handle for it. This module is that
-//! chrome, and it is the same one Paneflow draws: a full-width bar at least 32
-//! pixels tall carrying the caption buttons, a rounded one-pixel frame, and an
-//! invisible band around the window that starts a resize.
+//! chrome, and it is the same one Paneflow draws: a band at least 40 pixels
+//! tall with the caption buttons at its trailing edge, a rounded one-pixel
+//! frame, and an invisible band around the window that starts a resize.
 //!
 //! Two things stay the compositor's decision rather than this window's. Under
 //! server-side decorations the caption buttons are not drawn at all, because the
@@ -25,16 +25,16 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    Bounds, CursorStyle, Decorations, Div, HitboxBehavior, MouseButton, Pixels, Point, ResizeEdge,
-    Size, Stateful, Tiling, Window, WindowControlArea, WindowControls, canvas, div, point,
-    prelude::*, px, size,
+    AnyElement, Bounds, CursorStyle, Decorations, Div, HitboxBehavior, MouseButton, Pixels, Point,
+    ResizeEdge, Size, Stateful, Tiling, Window, WindowControlArea, WindowControls, canvas, div,
+    point, prelude::*, px, size,
 };
 
 use crate::assets::Icon;
-use crate::components::{ICON_SIZE, icon};
+use crate::components::{HoverFade, hover_fade, icon};
 use crate::theme::{
-    RESIZE_BORDER, TITLE_BAR_CONTROL, TITLE_BAR_CONTROL_GAP, TITLE_BAR_INSET, TITLE_BAR_MIN_HEIGHT,
-    WINDOW_BORDER, WINDOW_RADIUS, color,
+    RESIZE_BORDER, TITLE_BAR_CONTROL, TITLE_BAR_CONTROL_GAP, TITLE_BAR_CONTROL_GLYPH,
+    TITLE_BAR_INSET, TITLE_BAR_MIN_HEIGHT, WINDOW_BORDER, WINDOW_RADIUS, color,
 };
 
 /// Whether the pointer is holding the bar, waiting for a move to start.
@@ -80,18 +80,28 @@ impl Corners {
     }
 }
 
-/// The caption bar: the window's own controls, then an empty drag strip.
+/// One stretch of the caption band: `lead` at its leading edge, drag surface,
+/// then the window's own controls at its trailing edge if asked for.
 ///
-/// It has no surface of its own, neither a fill nor a divider: the shell color
-/// shows through it, and the inset of the panel below is what separates the
-/// two, as in Paneflow's cockpit, which draws no hairline under its bar.
-pub fn title_bar(window: &Window, drag: &DragLatch) -> Stateful<Div> {
+/// Paneflow's Classic shell splits the band with the columns under it: the
+/// rail's stretch leads with its own buttons, the column's stretch is drag
+/// surface over a hairline with the caption buttons at the window's top-right
+/// corner. Kori leads the rail's stretch with its name instead, which takes no
+/// pointer: a press on it is a press on the band. Both stretches share one
+/// latch, so a press on either moves the same window.
+pub fn title_bar(
+    window: &Window,
+    drag: &DragLatch,
+    lead: Option<AnyElement>,
+    with_controls: bool,
+) -> Stateful<Div> {
     let height = title_bar_height(window);
     let supported = window.window_controls();
     let maximized = window.is_maximized();
     // A fullscreen window has no caption buttons to offer, and under
     // server-side decorations the compositor already drew them.
-    let controls = !window.is_fullscreen()
+    let controls = with_controls
+        && !window.is_fullscreen()
         && matches!(window.window_decorations(), Decorations::Client { .. });
 
     let press = Rc::clone(drag);
@@ -100,7 +110,11 @@ pub fn title_bar(window: &Window, drag: &DragLatch) -> Stateful<Div> {
     let held = Rc::clone(drag);
 
     div()
-        .id("title-bar")
+        .id(if with_controls {
+            "title-bar"
+        } else {
+            "title-band"
+        })
         // What tells the compositor this strip moves the window, so a drag
         // that starts here is a window move even where the toolkit protocol,
         // rather than this process, performs it.
@@ -132,12 +146,12 @@ pub fn title_bar(window: &Window, drag: &DragLatch) -> Stateful<Div> {
                 window.show_window_menu(event.position);
             })
         })
+        .children(lead)
+        // Everything between the lead and the controls is drag surface.
+        .child(div().flex_1().min_w_0())
         .when(controls, |bar| {
             bar.child(control_group(supported, maximized))
         })
-        // The bar carries no label, so everything after the controls is drag
-        // surface.
-        .child(div().flex_1().min_w_0())
 }
 
 /// One caption button.
@@ -153,19 +167,16 @@ enum Control {
 
 /// The caption buttons the compositor says this platform has.
 ///
-/// Leading edge, in `close, minimize, maximize` order: that is the layout this
-/// desktop is set to (`org.gnome.desktop.wm.preferences button-layout` reads
-/// `close,minimize,maximize:`) and the one Paneflow ends up drawing. Paneflow
-/// reads it from the desktop at runtime through `App::button_layout`, which the
-/// published `gpui` 0.2.2 does not carry, so the side is stated here instead of
-/// followed. A desktop that keeps its buttons on the right needs this changed,
-/// not a preference.
+/// Trailing edge, in `minimize, maximize, close` order, which is where and how
+/// Paneflow draws them on Linux (`render_button_group("r", ..)` in its
+/// `window_chrome/csd.rs`): it does not follow the desktop's button layout, so
+/// neither does this. A button the compositor does not offer is left out
+/// rather than drawn dead, except Close: a window that cannot be closed from
+/// its own caption bar is one an operator has to reach the compositor to quit.
 fn control_group(supported: WindowControls, maximized: bool) -> Div {
     div()
         .flex()
         .flex_none()
-        // Pinned to the leading edge, whatever else the bar ever carries.
-        .mr_auto()
         .items_center()
         .gap(TITLE_BAR_CONTROL_GAP)
         .px(TITLE_BAR_INSET)
@@ -173,18 +184,20 @@ fn control_group(supported: WindowControls, maximized: bool) -> Div {
         // press would also arm the drag latch, and moving the pointer while
         // closing the window would start a window move instead.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        // Close is not conditional: a window that cannot be closed from its own
-        // caption bar is one an operator has to reach the compositor to quit.
-        .child(control_button(Control::Close, maximized))
         .when(supported.minimize, |group| {
             group.child(control_button(Control::Minimize, maximized))
         })
         .when(supported.maximize, |group| {
             group.child(control_button(Control::Maximize, maximized))
         })
+        .child(control_button(Control::Close, maximized))
 }
 
-fn control_button(control: Control, maximized: bool) -> Stateful<Div> {
+/// One caption button, Paneflow's on Linux: a 24-pixel circle washed with the
+/// text color at 0.08, easing to 0.16 under the pointer over 120 ms and
+/// stepping to 0.24 while pressed, around a 14-pixel Hugeicons glyph in the
+/// text color.
+fn control_button(control: Control, maximized: bool) -> HoverFade {
     let (id, area, glyph) = match control {
         Control::Minimize => (
             "window-minimize",
@@ -203,7 +216,7 @@ fn control_button(control: Control, maximized: bool) -> Stateful<Div> {
         Control::Close => ("window-close", WindowControlArea::Close, Icon::WindowClose),
     };
 
-    div()
+    let button = div()
         .id(id)
         // The compositor hit-tests these rectangles itself, so a platform that
         // performs minimize, maximize or close on its own side finds them where
@@ -214,16 +227,53 @@ fn control_button(control: Control, maximized: bool) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .size(TITLE_BAR_CONTROL)
-        .rounded_full()
-        .cursor_pointer()
-        .hover(|button| button.bg(color::CONTROL.hsla()))
-        .active(|button| button.bg(color::SEPARATOR.hsla()))
-        .child(icon(glyph, ICON_SIZE, color::TEXT.hsla()))
-        .on_click(move |_, window, _| match control {
-            Control::Minimize => window.minimize_window(),
-            Control::Maximize => window.zoom_window(),
-            Control::Close => window.remove_window(),
-        })
+        .rounded_full();
+    hover_fade(
+        button,
+        color::TEXT.alpha(color::CAPTION_REST),
+        color::TEXT.alpha(color::CAPTION_HOVER),
+    )
+    .active(|button| button.bg(color::TEXT.alpha(color::CAPTION_PRESSED)))
+    .child(icon(glyph, TITLE_BAR_CONTROL_GLYPH, color::TEXT.hsla()))
+    .on_click(move |_, window, _| match control {
+        Control::Minimize => window.minimize_window(),
+        Control::Maximize => window.zoom_window(),
+        Control::Close => window.remove_window(),
+    })
+}
+
+/// Width of the decorated surface: the window less the resize band and the
+/// border on each side the window draws them.
+pub fn surface_width(window: &Window) -> Pixels {
+    let width = window.viewport_size().width;
+    match window.window_decorations() {
+        Decorations::Client { tiling } => {
+            let side = |free: bool| {
+                if free {
+                    RESIZE_BORDER + WINDOW_BORDER
+                } else {
+                    px(0.0)
+                }
+            };
+            width - side(!tiling.left) - side(!tiling.right)
+        }
+        Decorations::Server => width,
+    }
+}
+
+/// The radius the page has to give its bottom-right corner.
+///
+/// GPUI clips to rectangles, so an opaque surface that reaches a corner of the
+/// window would paint a square over the window's own curve. The page is the
+/// one surface that does, and it rounds that corner to the window radius inside
+/// the window border, only while the window draws the corner round.
+pub fn page_corner(window: &Window) -> Pixels {
+    match window.window_decorations() {
+        Decorations::Client { tiling } if Corners::from_tiling(tiling).bottom_right => {
+            WINDOW_RADIUS - WINDOW_BORDER
+        }
+        _ => px(0.0),
+    }
 }
 
 /// Wrap the window's content in the frame the compositor is not drawing.

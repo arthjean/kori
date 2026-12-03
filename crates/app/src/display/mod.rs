@@ -73,6 +73,16 @@ impl DisplayColorField {
         }
     }
 
+    /// What the color paints, without the slot it belongs to.
+    pub fn role(self) -> &'static str {
+        match self {
+            Self::ReadingOne | Self::ReadingTwo => "Band",
+            Self::FadeOne | Self::FadeTwo => "Fade",
+            Self::TextOne | Self::TextTwo => "Text",
+            Self::Background => "Background",
+        }
+    }
+
     /// The reading slot this color belongs to, if it belongs to one.
     pub fn slot(self) -> Option<usize> {
         match self {

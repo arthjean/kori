@@ -26,10 +26,10 @@ use kori_core::profile::{Channel, CurveNodes};
 use super::Popover;
 use super::keyed::Keyed;
 use super::row::LightingRow;
+use super::swatch::{digits, hue_color};
 use crate::components::{Slider, node_at};
 use crate::shell::Shell;
 use gpui::Context;
-use kori_core::profile::{MAX_DUTY_PERCENT, duty_from_percent, duty_to_percent};
 
 /// What the pointer is currently moving, if anything.
 ///
@@ -48,10 +48,8 @@ pub enum Drag {
         row: LightingRow,
         track: Bounds<Pixels>,
     },
-    Duty {
-        channel: Channel,
-        track: Bounds<Pixels>,
-    },
+    /// The hue strip of the channel the lighting editor shows.
+    Hue { channel: u8, track: Bounds<Pixels> },
     /// A curve node. The node is fixed at the press and does not change for the
     /// rest of the gesture, so a drag moves the point that was grabbed rather
     /// than whichever one the pointer happens to be over. `base` is the whole
@@ -69,11 +67,11 @@ pub enum Drag {
 impl Drag {
     /// Whether this gesture is editing the cooling program.
     ///
-    /// Both cooling gestures hold back the autosave and the adoption of what
-    /// the daemon committed; a brightness drag on another screen holds back
+    /// A curve drag holds back the autosave and the adoption of what the
+    /// daemon committed; a brightness drag on another screen holds back
     /// neither.
     pub fn is_cooling(self) -> bool {
-        matches!(self, Self::Duty { .. } | Self::Curve { .. })
+        matches!(self, Self::Curve { .. })
     }
 }
 
@@ -83,8 +81,8 @@ impl Drag {
 /// grabbed either.
 ///
 /// Keyed by whatever names the control rather than by a lighting row: the same
-/// arrangement is what the fixed-duty sliders on Cooling need, and two copies of
-/// this bookkeeping would be two places for a stale rectangle to survive.
+/// arrangement is what the curve plots on Cooling need, and two copies of this
+/// bookkeeping would be two places for a stale rectangle to survive.
 #[derive(Debug)]
 pub struct TrackMap<K>(RefCell<Keyed<K, Bounds<Pixels>>>);
 
@@ -135,8 +133,8 @@ pub struct Interaction {
     popover: Option<Popover>,
     drag: Option<Drag>,
     brightness: Rc<TrackMap<LightingRow>>,
-    duty: Rc<TrackMap<Channel>>,
     curves: Rc<TrackMap<Channel>>,
+    hues: Rc<TrackMap<u8>>,
 }
 
 /// Publish where one control's track is painted, or refuse to.
@@ -197,8 +195,12 @@ impl Interaction {
     /// rectangle behind that a press could still grab.
     pub fn clear_tracks(&self) {
         self.brightness.clear();
-        self.duty.clear();
         self.curves.clear();
+        self.hues.clear();
+    }
+
+    pub fn hue_sink(&self, channel: u8, enabled: bool) -> Option<Rc<dyn Fn(Bounds<Pixels>)>> {
+        sink(&self.hues, channel, enabled)
     }
 
     pub fn brightness_sink(
@@ -207,10 +209,6 @@ impl Interaction {
         enabled: bool,
     ) -> Option<Rc<dyn Fn(Bounds<Pixels>)>> {
         sink(&self.brightness, row, enabled)
-    }
-
-    pub fn duty_sink(&self, channel: Channel, enabled: bool) -> Option<Rc<dyn Fn(Bounds<Pixels>)>> {
-        sink(&self.duty, channel, enabled)
     }
 
     pub fn curve_sink(
@@ -246,8 +244,8 @@ impl Shell {
 
         if let Some((row, track)) = self.interaction.brightness.at(position) {
             self.interaction.drag = Some(Drag::Brightness { row, track });
-        } else if let Some((channel, track)) = self.interaction.duty.at(position) {
-            self.interaction.drag = Some(Drag::Duty { channel, track });
+        } else if let Some((channel, track)) = self.interaction.hues.at(position) {
+            self.interaction.drag = Some(Drag::Hue { channel, track });
         } else if let Some((channel, plot)) = self.interaction.curves.at(position) {
             // The node is chosen once, here, and held for the rest of the
             // gesture, so a drag that wanders keeps editing the point the
@@ -286,15 +284,12 @@ impl Shell {
                 self.set_brightness(row, value.round() as i16);
                 cx.notify();
             }
-            // Read as whole percent for the reason `node_at` reads the plot
-            // that way: the driver stores a percentage, so a finer reading
-            // would offer positions the hardware cannot hold and would let a
-            // pixel of hand tremor produce a write that changes nothing.
-            Drag::Duty { channel, track } => {
-                let floor = f32::from(duty_to_percent(channel.min_duty()));
-                let percent = Slider::value_at(track, position, floor, f32::from(MAX_DUTY_PERCENT));
-                self.cooling
-                    .set_duty(channel, duty_from_percent(percent.round() as u8));
+            // Every hue at full saturation: the strip is for the colors between
+            // the palette's cells, and the palette already holds white.
+            Drag::Hue { track, .. } => {
+                let hue = Slider::value_at(track, position, 0.0, 360.0);
+                let chosen = digits(hue_color(hue));
+                self.mirror_lighting(|editor| editor.color = chosen);
                 cx.notify();
             }
             // Only the height is read, so a gesture that wanders sideways does
@@ -327,16 +322,16 @@ mod tests {
     use crate::shell::screen::SelectId;
 
     #[test]
-    fn a_duty_track_and_a_brightness_track_never_answer_for_each_other() {
+    fn a_curve_plot_and_a_brightness_track_never_answer_for_each_other() {
         // Two books rather than one keyed by a sum type: a rectangle left
         // behind by a screen that is no longer drawn must not be grabbable, and
         // the press handler asks each book for its own kind of drag.
-        let duty: TrackMap<Channel> = TrackMap::default();
+        let plots: TrackMap<Channel> = TrackMap::default();
         let at = Point {
             x: px(300.0),
             y: px(200.0),
         };
-        duty.record(
+        plots.record(
             Channel::Pump,
             Bounds {
                 origin: Point {
@@ -346,9 +341,12 @@ mod tests {
                 size: gpui::size(px(200.0), px(22.0)),
             },
         );
-        assert_eq!(duty.at(at).map(|(channel, _)| channel), Some(Channel::Pump));
-        duty.clear();
-        assert_eq!(duty.at(at), None);
+        assert_eq!(
+            plots.at(at).map(|(channel, _)| channel),
+            Some(Channel::Pump)
+        );
+        plots.clear();
+        assert_eq!(plots.at(at), None);
     }
 
     fn track(row: LightingRow, x: f32, y: f32) -> (LightingRow, Bounds<Pixels>) {
@@ -432,11 +430,11 @@ mod tests {
     fn a_refused_control_publishes_no_rectangle_to_grab() {
         let interaction = Interaction::default();
         assert!(
-            interaction.duty_sink(Channel::Pump, false).is_none(),
+            interaction.curve_sink(Channel::Pump, false).is_none(),
             "a track the hardware refused must not be grabbable"
         );
 
-        let Some(publish) = interaction.duty_sink(Channel::Pump, true) else {
+        let Some(publish) = interaction.curve_sink(Channel::Pump, true) else {
             panic!("an operable track publishes where it was painted");
         };
         let bounds = Bounds {
@@ -449,7 +447,7 @@ mod tests {
         publish(bounds);
         assert_eq!(
             interaction
-                .duty
+                .curves
                 .at(Point {
                     x: px(100.0),
                     y: px(10.0)
@@ -463,7 +461,7 @@ mod tests {
     fn one_list_is_open_at_a_time_and_pressing_its_own_control_closes_it() {
         let mut interaction = Interaction::default();
         let mode = Popover::Options {
-            select: SelectId::CoolingMode,
+            select: SelectId::LcdMetric(0),
         };
         let profile = Popover::Options {
             select: SelectId::Profile,

@@ -14,24 +14,23 @@
 
 use std::rc::Rc;
 
-use gpui::{Div, Pixels, SharedString, Stateful, div, prelude::*, px};
+use gpui::{Div, SharedString, Stateful, div, prelude::*, px};
 
 use kori_core::profile::{CURVE_NODE_COUNT, Channel};
 
 use crate::assets::Icon;
 use crate::components::{
-    ControlState, Select, SelectOption, focus_visible, hairline, icon, panel_surface, squircle,
+    ControlState, Select, SelectOption, focus_visible, hairline, icon, panel_surface, surface,
 };
+use crate::display::DisplayColorField;
 use crate::shell::Shell;
 use crate::theme::{
-    BLOCK_GAP, CARD_PADDING_X, FOCUS_RING, MENU_CHECK_SIZE, MENU_MAX_HEIGHT, MENU_MAX_WIDTH,
-    MENU_MIN_WIDTH, MENU_OFFSET, MENU_PADDING, MENU_RADIUS, MENU_ROW_GAP, MENU_ROW_HEIGHT,
-    ROW_RADIUS, SETTING_ROW_PADDING_X, SETTING_ROW_PADDING_Y, color, space, text,
+    BLOCK_GAP, FOCUS_RING, MENU_CHECK_SIZE, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH,
+    MENU_OFFSET, MENU_PADDING, MENU_RADIUS, MENU_ROW_GAP, MENU_ROW_HEIGHT, MENU_ROW_INSET,
+    MENU_ROW_RADIUS, SETTING_ROW_PADDING_X, SETTING_ROW_PADDING_Y, TEXT_INSET, color, space, text,
 };
 use gpui::Context;
-use keyed::{Keyed, Set};
-use row::LightingRow;
-use swatch::ColorPicker;
+use keyed::Keyed;
 use tab::MENU_TAB_BASE;
 
 pub mod channel;
@@ -42,6 +41,7 @@ pub mod lighting;
 pub mod monitoring;
 pub mod panel;
 pub mod row;
+pub mod segment;
 pub mod settings;
 pub mod swatch;
 pub mod tab;
@@ -50,8 +50,8 @@ pub mod write;
 /// Which popover, if any, is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Popover {
-    /// A color swatch list anchored to one color field.
-    Swatches { picker: ColorPicker },
+    /// The palette anchored to one of the panel's color chips.
+    Swatches { field: DisplayColorField },
     /// An option list anchored to one select.
     Options { select: SelectId },
 }
@@ -70,12 +70,7 @@ pub enum Popover {
 /// and every other one names itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectId {
-    CoolingMode,
     Profile,
-    ChannelMode(u8),
-    ChannelSpeed(u8),
-    ChannelDirection(u8),
-    LcdMode,
     /// One of the panel's reading slots, by index.
     LcdMetric(usize),
 }
@@ -84,40 +79,21 @@ impl SelectId {
     /// Stable fragment for the element ids this control and its rows carry.
     pub fn key(self) -> SharedString {
         match self {
-            Self::CoolingMode => "cooling-mode".into(),
             Self::Profile => "profile".into(),
-            Self::ChannelMode(channel) => format!("lighting-mode-{channel}").into(),
-            Self::ChannelSpeed(channel) => format!("lighting-speed-{channel}").into(),
-            Self::ChannelDirection(channel) => format!("lighting-direction-{channel}").into(),
-            Self::LcdMode => "lcd-mode".into(),
             Self::LcdMetric(slot) => format!("lcd-metric-{}", slot + 1).into(),
         }
     }
 
-    /// The caption above the control, which an error message also names.
+    /// What the control is called, which an error message also names.
+    ///
+    /// Never drawn above the control: every select sits under a caption of the
+    /// screen's own, a setting line's title or a field label, so a caption of
+    /// its own would say the same thing twice.
     pub fn label(self) -> SharedString {
         match self {
-            Self::CoolingMode | Self::ChannelMode(_) => "Mode".into(),
             Self::Profile => "Active profile".into(),
-            Self::ChannelSpeed(_) => "Speed".into(),
-            Self::ChannelDirection(_) => "Direction".into(),
-            Self::LcdMode => "Display mode".into(),
             Self::LcdMetric(slot) => format!("Reading {}", slot + 1).into(),
         }
-    }
-
-    /// Whether the caption is drawn above the control.
-    ///
-    /// A control in an open detail carries its own name, because nothing else
-    /// around it does. A control on a device row does not: the row already
-    /// names the device and the control is one of two on the line, so a caption
-    /// over each one is a second line of text saying what the first line said.
-    /// Nor does one on a setting line, whose title is the caption.
-    fn shows_label(self) -> bool {
-        !matches!(
-            self,
-            Self::ChannelMode(_) | Self::LcdMode | Self::CoolingMode | Self::Profile
-        )
     }
 }
 
@@ -147,17 +123,16 @@ pub(crate) struct SelectField {
 /// send".
 #[derive(Debug, Default)]
 pub struct Disclosure {
-    /// Cooling channels whose rows are open, each editable on its own.
-    ///
-    /// Rows open independently: each plot publishes its own rectangle and
-    /// carries its own selected node, so two open at once edit two curves
-    /// rather than one meaning two things.
-    pub cooling: Set<Channel>,
-    /// Lighting rows whose controls are revealed, on the same terms.
-    ///
-    /// A controller with three channels and a panel is four appearances of one
-    /// machine, and comparing two of them means having both on screen.
-    pub lighting: Set<LightingRow>,
+    /// The channel whose curve the Cooling screen's editor shows, when the
+    /// operator has picked one. One plot at a time, switched above it: two
+    /// stacked plots made the page twice as tall for a comparison the two
+    /// tiles above already make.
+    curve: Option<Channel>,
+    /// The lighting channel the editor shows, or `None` for every channel
+    /// at once, which is where the screen starts: the usual wish is one look
+    /// for the whole case, and three identical edits is three chances to miss
+    /// one.
+    lighting: Option<u8>,
     node: Keyed<Channel, usize>,
 }
 
@@ -183,30 +158,41 @@ impl Disclosure {
         );
     }
 
-    /// Open a cooling row, or close it, putting the keyboard back on the first
-    /// node of the plot it reveals.
-    pub fn toggle_cooling(&mut self, channel: Channel) {
-        self.cooling.toggle(channel);
-        self.select_node(channel, 0);
+    /// The channel the curve editor shows: the pump until another is picked.
+    pub fn curve(&self) -> Channel {
+        self.curve.unwrap_or(Channel::Pump)
+    }
+
+    /// The channel the lighting editor shows, or `None` for all of them.
+    pub fn lighting_focus(&self) -> Option<u8> {
+        self.lighting
+    }
+
+    pub fn focus_lighting(&mut self, channel: Option<u8>) {
+        self.lighting = channel;
+    }
+
+    /// Show `channel`'s curve. Each channel keeps the node the keyboard was on,
+    /// so switching back and forth does not lose the place on either plot.
+    pub fn show_curve(&mut self, channel: Channel) {
+        self.curve = Some(channel);
     }
 }
 
-/// Width of one field in an open row's detail, two of which fit side by side
-/// in the column left of the preview.
-pub const FIELD_WIDTH: Pixels = px(168.0);
-
 /// The standard heading and column of a destination.
 ///
-/// Paneflow's Settings page: a 26-pixel heading, then one muted line saying
-/// what the page is for, as its Keyboard Shortcuts page carries under its own.
-/// Blocks follow at Paneflow's block gap. The column itself, its width and its
-/// margins, belongs to the shell, which lays every destination in the same one.
+/// Paneflow's Settings page: a 26-pixel semibold heading over one 13-pixel
+/// description in the secondary ink, both inset so they line up with the text
+/// of the rows below, then the sections at the kit's section gap. The column
+/// itself, its width and its margins, belongs to the shell, which lays every
+/// destination in the same one.
 fn screen(title: &'static str, subtitle: &'static str) -> Div {
     div().flex().flex_col().gap(BLOCK_GAP).w_full().child(
         div()
             .flex()
             .flex_col()
             .gap(px(4.0))
+            .px(TEXT_INSET)
             .child(
                 div()
                     .text_size(text::HEADING)
@@ -216,16 +202,17 @@ fn screen(title: &'static str, subtitle: &'static str) -> Div {
             )
             .child(
                 div()
-                    .text_size(text::BODY)
+                    .text_size(text::BODY_EMPHASIS)
+                    .line_height(text::BODY_LINE)
                     .text_color(color::TEXT_MUTED.hsla())
                     .child(subtitle),
             ),
     )
 }
-/// A block: its heading, and the card under it.
+/// A section: its head, and the card under it.
 ///
-/// What every screen stacks. Paneflow's `Block`, which is a header and a card
-/// with nothing between them, so a page reads as a list of labeled cards.
+/// What every screen stacks. Paneflow's `kit::section`, a head and a card with
+/// nothing between them, so a page reads as a list of labeled cards.
 fn block(heading: impl IntoElement, card: impl IntoElement) -> Div {
     div()
         .flex()
@@ -235,25 +222,49 @@ fn block(heading: impl IntoElement, card: impl IntoElement) -> Div {
         .child(heading)
         .child(card)
 }
-/// A card of setting lines, each separated from the next by a hairline.
+/// A card of setting lines, each separated from the next by a rule.
 ///
-/// Paneflow's `SearchCard`. The hairline is inset by the card padding on both
-/// sides, so it stops where the text it separates stops rather than running
-/// into the curve of the corner.
+/// Paneflow's `kit::separated`: the rows sit flush in the card and the rule
+/// between them runs from edge to edge.
 fn setting_card(lines: impl IntoIterator<Item = Div>) -> Div {
-    let mut card = panel_surface().px(px(0.0)).py(px(6.0)).gap(px(0.0));
+    let mut card = panel_surface().p(px(0.0)).gap(px(0.0)).overflow_hidden();
     for (index, line) in lines.into_iter().enumerate() {
         if index > 0 {
-            card = card.child(div().px(CARD_PADDING_X).child(hairline()));
+            card = card.child(hairline());
         }
         card = card.child(line);
     }
     card
 }
+/// The title and the lines of a row: `kit::Text`, a 13-pixel medium title over
+/// 12-pixel lines in the secondary ink.
+fn row_text(title: impl Into<SharedString>, lines: impl IntoIterator<Item = SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_w_0()
+        .gap(px(2.0))
+        .child(
+            div()
+                .text_size(text::BODY_EMPHASIS)
+                .line_height(text::ROW_LINE)
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(color::TEXT.hsla())
+                .child(title.into()),
+        )
+        .children(lines.into_iter().map(|line| {
+            div()
+                .text_size(text::BODY)
+                .line_height(text::LINE_SM)
+                .text_color(color::TEXT_MUTED.hsla())
+                .child(line)
+        }))
+}
 /// One setting: what it is on the left, the control that sets it on the right.
 ///
-/// Paneflow's `setting_text` beside its control: a 12-pixel medium title over
-/// an 11-pixel muted description, the control right-aligned and never squeezed.
+/// Paneflow's `kit::row`: 16 by 12 of padding, the text taking what the
+/// control leaves, the control right-aligned and never squeezed.
 fn setting_line(
     title: impl Into<SharedString>,
     description: Option<SharedString>,
@@ -265,74 +276,27 @@ fn setting_line(
         .gap(space::LG)
         .px(SETTING_ROW_PADDING_X)
         .py(SETTING_ROW_PADDING_Y)
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .text_size(text::BODY)
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(color::TEXT.hsla())
-                        .child(title.into()),
-                )
-                .children(description.map(|description| {
-                    div()
-                        .text_size(text::LABEL_SM)
-                        .text_color(color::TEXT_MUTED.hsla())
-                        .child(description)
-                })),
-        )
+        .child(row_text(title, description))
         .child(div().flex_none().child(control))
 }
-/// One line of the panel editor's grid.
-///
-/// Each control keeps the same fixed width whatever it holds, so the second
-/// column starts at the same offset on every line and a line that carries one
-/// control leaves the other column empty instead of stretching across it.
-fn field_line(controls: Vec<Div>) -> Div {
-    div().flex().flex_wrap().gap(space::MD).children(
-        controls
-            .into_iter()
-            .map(|control| div().flex_none().w(FIELD_WIDTH).child(control)),
-    )
-}
-/// Width of the label column of a recorded fact, Paneflow's System Info
-/// dialog sets 116 for its own; device names here run longer.
-const FACT_LABEL_WIDTH: Pixels = px(148.0);
-/// One recorded fact of the diagnostics screen: what it is, and what it says.
+/// One recorded fact: what it is, and what it says.
 ///
 /// Both sides are taken as `SharedString` rather than as two functions, one for
 /// a literal label and one for a built one: the device rows name themselves
 /// from the capability record, and a second entry point whose only work was a
 /// `to_string` is indirection the caller has to choose between.
 ///
-/// Set as Paneflow's System Info rows: a fixed muted label column, then the
-/// value in the full text color, so every value on the card starts on one edge.
+/// Set as a `kit::row` with no control: the fact names itself in the title and
+/// the value reads under it, so a long socket path wraps under its own name
+/// instead of squeezing a label column.
 fn setting_row(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
     div()
         .flex()
-        .gap(space::MD)
+        .items_center()
+        .gap(space::LG)
         .px(SETTING_ROW_PADDING_X)
         .py(SETTING_ROW_PADDING_Y)
-        .text_size(text::BODY)
-        .child(
-            div()
-                .text_color(color::TEXT_MUTED.hsla())
-                .flex_none()
-                .w(FACT_LABEL_WIDTH)
-                .child(label.into()),
-        )
-        .child(
-            div()
-                .text_color(color::TEXT.hsla())
-                .flex_1()
-                .min_w_0()
-                .child(value.into()),
-        )
+        .child(row_text(label, [value.into()]))
 }
 /// A list of options: the menu skin plus the width clamp a row of text needs.
 ///
@@ -341,12 +305,12 @@ fn setting_row(label: impl Into<SharedString>, value: impl Into<SharedString>) -
 fn option_menu(content: impl IntoElement) -> impl IntoElement {
     popover_surface(menu_surface(content).min_w(MENU_MIN_WIDTH))
 }
-/// The menu skin: Paneflow's `menu_panel`.
+/// The menu skin: Paneflow's menu contract.
 ///
-/// A continuous corner of 18 on the lifted surface, a hairline of the border
-/// color at 0.6, no shadow, and 7 pixels of padding around rows set 1 apart.
-/// The skin is painted on the shell and the rows scroll in a list inside it,
-/// so a long list scrolls under a corner that stays where it is.
+/// The lifted menu surface under a circular corner of 8, a one-pixel edge of
+/// the text color at 0.10, the menu shadow, and 4 pixels of padding around
+/// 28-pixel rows. The skin is painted on the shell and the rows scroll in a list
+/// inside it, so a long list scrolls under a corner that stays where it is.
 fn menu_surface(content: impl IntoElement) -> Stateful<Div> {
     div()
         .id("popover-surface")
@@ -360,12 +324,16 @@ fn menu_surface(content: impl IntoElement) -> Stateful<Div> {
         .flex_col()
         .max_w(MENU_MAX_WIDTH)
         .max_h(MENU_MAX_HEIGHT)
-        .child(squircle::fill(MENU_RADIUS, color::MENU.hsla()))
-        .child(squircle::border(
-            MENU_RADIUS,
-            px(1.0),
-            color::SEPARATOR.alpha(0.6),
-        ))
+        .rounded(MENU_RADIUS)
+        .bg(color::MENU.hsla())
+        .border_1()
+        .border_color(color::TEXT.alpha(0.10))
+        .shadow(vec![gpui::BoxShadow {
+            color: gpui::hsla(0.0, 0.0, 0.0, 0.8),
+            offset: gpui::point(px(0.0), px(18.0)),
+            blur_radius: px(44.0),
+            spread_radius: px(-18.0),
+        }])
         .child(
             div()
                 .id("popover-list")
@@ -419,11 +387,8 @@ impl Shell {
         let open = enabled && self.interaction.showing(&Popover::Options { select: id });
         let current = selected.clone();
 
-        let mut built = Select::new(key.clone(), id.label());
-        if !id.shows_label() {
-            built = built.label_hidden();
-        }
-        let control = built
+        let control = Select::new(key.clone(), id.label())
+            .label_hidden()
             .options(options.clone())
             .selected(selected)
             .state(state)
@@ -444,18 +409,18 @@ impl Shell {
                         let value = option.value.clone();
                         let chosen = option.value == current;
                         let on_select = Rc::clone(&on_select);
-                        // Paneflow's `select_item`: whisper washes of the text
-                        // color, the chosen row a step stronger than a hovered
-                        // one, and a check on it. A menu that marked its value
-                        // with the accent would read as if choosing had already
+                        // Paneflow's menu row: one wash of the text color at
+                        // 0.06 under the pointer, and a check on the chosen
+                        // row rather than a fill. A menu that marked its value
+                        // with a fill would read as if choosing had already
                         // happened.
                         let row_id = format!("{key}-{}", option.value);
-                        squircle::skin(
+                        surface::skin(
                             div().id(SharedString::from(row_id.clone())),
                             SharedString::from(format!("{row_id}-skin")),
-                            ROW_RADIUS,
-                            chosen.then(|| color::TEXT.alpha(color::WASH_SELECTED)),
-                            (!chosen).then(|| color::TEXT.alpha(color::WASH_HOVER)),
+                            MENU_ROW_RADIUS,
+                            None,
+                            Some(color::TEXT.alpha(color::MENU_HOVER)),
                         )
                         // Its own stop in the reserved menu range. Every row
                         // used to take the trigger's index, which is the
@@ -469,10 +434,10 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(space::SM)
-                        .px(space::SM)
-                        .rounded(ROW_RADIUS)
+                        .px(MENU_ROW_INSET)
+                        .rounded(MENU_ROW_RADIUS)
                         .cursor_pointer()
-                        .text_size(text::BODY)
+                        .text_size(text::NAV)
                         .text_color(color::TEXT.hsla())
                         .when(focus_visible(), |this| {
                             this.focus(|this| {
@@ -488,7 +453,9 @@ impl Shell {
                                 .child(option.label),
                         )
                         .children(chosen.then(|| {
-                            icon(Icon::Check, MENU_CHECK_SIZE, color::TEXT.hsla()).flex_none()
+                            icon(Icon::Check, MENU_CHECK_SIZE, color::TEXT.hsla())
+                                .relative()
+                                .flex_none()
                         }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             on_select(this, &value, cx);
@@ -512,13 +479,7 @@ mod tests {
     #[test]
     fn every_select_on_a_screen_carries_its_own_identity() {
         let ids = [
-            SelectId::CoolingMode,
             SelectId::Profile,
-            SelectId::ChannelMode(1),
-            SelectId::ChannelMode(2),
-            SelectId::ChannelSpeed(1),
-            SelectId::ChannelDirection(1),
-            SelectId::LcdMode,
             SelectId::LcdMetric(0),
             SelectId::LcdMetric(1),
         ];
@@ -534,28 +495,6 @@ mod tests {
         }
     }
 
-    /// The caption is a property of where the control sits. The two selects on
-    /// a device row are named by the row, the two on the program card by their
-    /// setting line; every other one names itself.
-    #[test]
-    fn only_the_selects_a_row_already_names_hide_their_caption() {
-        for id in [
-            SelectId::ChannelMode(1),
-            SelectId::LcdMode,
-            SelectId::CoolingMode,
-            SelectId::Profile,
-        ] {
-            assert!(!id.shows_label(), "{id:?} is named twice");
-        }
-        for id in [
-            SelectId::ChannelSpeed(1),
-            SelectId::ChannelDirection(1),
-            SelectId::LcdMetric(0),
-        ] {
-            assert!(id.shows_label(), "{id:?} has nothing else naming it");
-        }
-    }
-
     #[test]
     fn a_reading_slot_is_numbered_from_one_wherever_it_is_named() {
         assert_eq!(SelectId::LcdMetric(0).label(), "Reading 1");
@@ -565,31 +504,19 @@ mod tests {
     }
 
     #[test]
-    fn opening_a_cooling_row_puts_the_keyboard_on_its_first_node() {
+    fn switching_curves_keeps_each_channel_on_its_own_node() {
         let mut rows = Disclosure::default();
-        assert!(!rows.cooling.contains(Channel::Pump), "rows start closed");
+        assert_eq!(rows.curve(), Channel::Pump, "the editor opens on the pump");
 
         rows.step_node(Channel::Pump, 4);
+        rows.show_curve(Channel::Fan);
+        assert_eq!(rows.curve(), Channel::Fan);
+        // Walking the fan's nodes must not move the point selected on the
+        // pump's plot, and coming back finds it where it was left.
+        rows.step_node(Channel::Fan, 2);
+        rows.show_curve(Channel::Pump);
         assert_eq!(rows.node(Channel::Pump), 4);
-
-        rows.toggle_cooling(Channel::Pump);
-        assert!(rows.cooling.contains(Channel::Pump));
-        assert_eq!(
-            rows.node(Channel::Pump),
-            0,
-            "the plot opens on its first node"
-        );
-
-        // Each channel keeps its own selection: with both rows open, walking
-        // the nodes of one plot must not move the point selected on the other.
-        rows.step_node(Channel::Pump, 3);
-        assert_eq!(rows.node(Channel::Fan), 0, "the fan kept its own node");
-
-        rows.toggle_cooling(Channel::Pump);
-        assert!(
-            !rows.cooling.contains(Channel::Pump),
-            "a second press closes it"
-        );
+        assert_eq!(rows.node(Channel::Fan), 2);
     }
 
     #[test]
@@ -604,19 +531,12 @@ mod tests {
     }
 
     #[test]
-    fn lighting_rows_open_independently_of_each_other() {
+    fn the_lighting_editor_starts_on_every_channel() {
         let mut rows = Disclosure::default();
-        rows.lighting.insert(LightingRow::Lcd);
-
-        rows.lighting.toggle(LightingRow::Channel(1));
-        assert!(rows.lighting.contains(LightingRow::Channel(1)));
-        assert!(
-            rows.lighting.contains(LightingRow::Lcd),
-            "opening one row does not close another"
-        );
-
-        rows.lighting.toggle(LightingRow::Lcd);
-        assert!(!rows.lighting.contains(LightingRow::Lcd));
-        assert!(rows.lighting.contains(LightingRow::Channel(1)));
+        assert_eq!(rows.lighting_focus(), None);
+        rows.focus_lighting(Some(2));
+        assert_eq!(rows.lighting_focus(), Some(2));
+        rows.focus_lighting(None);
+        assert_eq!(rows.lighting_focus(), None);
     }
 }

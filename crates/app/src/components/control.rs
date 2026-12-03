@@ -16,14 +16,11 @@ use gpui::{
 };
 
 use crate::assets::Icon;
-use crate::theme::{
-    BUTTON_HEIGHT, Color, FOCUS_RING, MENU_GLYPH_SIZE, ROW_RADIUS, SWATCH_RADIUS, SWATCH_SIZE,
-    color, numeric_font, space, text,
-};
+use crate::theme::{BUTTON_HEIGHT, BUTTON_RADIUS, Color, FOCUS_RING, MENU_GLYPH_SIZE, color, text};
 
 use super::{
     ButtonVariant, ControlState, control_pill, field, focus_ring, icon, select_chevron,
-    slider_surface, squircle,
+    slider_surface, surface,
 };
 
 /// A labeled action.
@@ -109,16 +106,15 @@ impl Button {
         let hover_fill = self.hover_fill();
         let enabled = self.state.is_enabled();
 
-        // Paneflow's `secondary_button` and `solid_button`: 10 by 4 around a
-        // 12-pixel medium label, on a continuous corner of 14. The fills are
-        // painted by the skin rather than as a background, which is what gives
-        // the button that corner; the ring is still a plain rounded border,
-        // because it is drawn by the element and not by the skin.
+        // Paneflow's `kit::button` at its small size: 28 tall, 10 of padding
+        // around a 12-pixel medium label, a circular corner of 6. The fills are
+        // laid inside the focus ring the button reserves, and the ring follows
+        // them concentrically two pixels out.
         let group = SharedString::from(format!("{}-skin", self.key));
-        let base = squircle::skin(
+        let base = surface::skin(
             div().id(self.key.clone()),
             group,
-            ROW_RADIUS,
+            BUTTON_RADIUS,
             Some(fill),
             enabled.then_some(hover_fill),
         )
@@ -126,9 +122,8 @@ impl Button {
         .items_center()
         .justify_center()
         .min_h(BUTTON_HEIGHT)
-        .px(px(10.0) - FOCUS_RING)
-        .py(px(4.0) - FOCUS_RING)
-        .rounded(ROW_RADIUS)
+        .px(px(10.0))
+        .rounded(BUTTON_RADIUS + FOCUS_RING)
         .text_size(text::BODY)
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(label_color)
@@ -480,98 +475,6 @@ fn paint_track(
         )
         .corner_radii(KNOB / 2.0),
     );
-}
-
-/// A six-digit hexadecimal color input with a live swatch.
-pub struct ColorField {
-    key: SharedString,
-    label: SharedString,
-    value: String,
-    state: ControlState,
-    tab_index: isize,
-}
-
-impl ColorField {
-    pub fn new(
-        key: impl Into<SharedString>,
-        label: impl Into<SharedString>,
-        value: impl Into<String>,
-    ) -> Self {
-        Self {
-            key: key.into(),
-            label: label.into(),
-            value: value.into(),
-            state: ControlState::Enabled,
-            tab_index: 0,
-        }
-    }
-
-    /// Whether the hardware behind this field can be written at all.
-    ///
-    /// Separate from the digits being valid. A field the operator can finish
-    /// typing and a field whose device refused the capability are two different
-    /// refusals, and the second one outranks the first: correcting the color
-    /// would not make the write happen.
-    pub fn state(mut self, state: ControlState) -> Self {
-        self.state = state;
-        self
-    }
-
-    pub fn tab_index(mut self, index: isize) -> Self {
-        self.tab_index = index;
-        self
-    }
-
-    pub fn render(self) -> Stateful<Div> {
-        let parsed = parse_hex_color(&self.value);
-        let state = match (&self.state, &parsed) {
-            (ControlState::Disabled { .. }, _) => self.state.clone(),
-            (_, Ok(_)) => ControlState::Enabled,
-            (_, Err(error)) => ControlState::error(error.clone()),
-        };
-        let swatch = parsed.unwrap_or(Color::rgb(0x000000));
-        let message = state.message().cloned();
-        let field_id = SharedString::from(format!("{}-field", self.key));
-
-        field(
-            field_id,
-            Some(self.label.clone()),
-            message,
-            state.clone(),
-            {
-                // The swatch and its digits read as one thing on the left, and the
-                // chevron sits at the right edge like the select's does: both
-                // controls open a list, so both say so the same way.
-                control_pill(self.key.clone(), &state, self.tab_index)
-                    .w_full()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .min_w_0()
-                            .gap(space::SM)
-                            .child(
-                                // No outline: the control's own edge already
-                                // separates the swatch from the surface, and a
-                                // second edge inside it only crops the color.
-                                div()
-                                    .flex_none()
-                                    .w(SWATCH_SIZE)
-                                    .h(SWATCH_SIZE)
-                                    .rounded(SWATCH_RADIUS)
-                                    .bg(swatch.hsla()),
-                            )
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font(numeric_font())
-                                    .child(format!("#{}", self.value)),
-                            ),
-                    )
-                    .child(select_chevron())
-            },
-        )
-    }
 }
 
 /// Parse a six-digit hexadecimal color, naming the exact problem.

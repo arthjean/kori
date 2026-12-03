@@ -1,7 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Arthur Jean
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Cooling screen: the program, the two channels, and the curve.
+//! The Cooling screen: what the hardware is doing, how it is driven, and the
+//! editor for the way it is driven.
+//!
+//! Read top to bottom it is the order an operator thinks in. Three tiles say
+//! where the coolant, the pump and the fan are now. Under them, the curve each
+//! channel follows, one at a time. The profile, which stores the whole machine
+//! rather than this screen, closes the page.
+//!
+//! The curve is the only program this screen writes. It is also the most
+//! permissive one the device takes: a flat curve is a fixed speed, and the
+//! firmware's own program needs no editor. The daemon still runs the other
+//! two, for its fallback and for `korictl`, and the screen reports them
+//! rather than hiding them.
 //!
 //! Every control here writes on its own once the edit settles, so an edit is
 //! pending only for the moment between the operator letting go and the daemon
@@ -13,12 +25,11 @@ use gpui::{Div, Pixels, Stateful, div, prelude::*, px};
 use kori_core::KRAKEN_BASE;
 use kori_core::capability::CapabilityId;
 use kori_core::lighting::LightingCommand;
-use kori_core::profile::{Channel, Profile, SAFE_PROFILE_NAME};
+use kori_core::profile::{Profile, SAFE_PROFILE_NAME};
 
 use crate::components::{
-    Button, ButtonVariant, ControlState, Note, NoteLevel, SelectOption, eyebrow, row_panel,
+    Button, ButtonVariant, ControlState, Note, NoteLevel, SelectOption, eyebrow,
 };
-use crate::cooling::CoolingMode;
 use crate::feed::{Command, CommandSubject, OutcomeSeverity};
 use crate::shell::Shell;
 use gpui::Context;
@@ -26,17 +37,12 @@ use std::time::Instant;
 
 use crate::theme::{RADIUS, color, space, text};
 
-use super::tab::{
-    COOLING_TAB_DELETE, COOLING_TAB_MODE, COOLING_TAB_PROFILE, COOLING_TAB_REVERT, COOLING_TAB_SAVE,
-};
+use super::tab::{COOLING_TAB_DELETE, COOLING_TAB_PROFILE, COOLING_TAB_REVERT, COOLING_TAB_SAVE};
 use super::write::{COOLING_QUIET, WriteTarget};
 use super::{SelectField, SelectId, block, screen, setting_card, setting_line};
 use crate::shell::sync::Domain;
 
-/// Width of the two selects on the program card.
-///
-/// One width for both, inside Paneflow's 190 to 260 clamp, so the two
-/// triggers end on one edge and their chevrons line up down the card.
+/// Width of the profile select, inside Paneflow's 190 to 260 clamp.
 pub const COOLING_SELECT_WIDTH: Pixels = px(220.0);
 /// Side of the dot that marks a write still in flight.
 const STATUS_DOT: Pixels = px(6.0);
@@ -114,16 +120,6 @@ impl Shell {
     pub(crate) fn cooling(&self, cx: &mut Context<Self>) -> Div {
         let now = self.now_unix_ms;
         let kraken = self.kraken();
-        // Each channel is gated on its own capability. The probe resolves
-        // `pwm1` and `pwm2` independently, so a udev rule covering one channel
-        // leaves the other read-only, and a control offered on that channel
-        // would be one the hardware never accepts.
-        let pump_write = self
-            .link
-            .cooling_state(KRAKEN_BASE, Channel::Pump.duty_capability(), now);
-        let fan_write = self
-            .link
-            .cooling_state(KRAKEN_BASE, Channel::Fan.duty_capability(), now);
         let pending = self.cooling.pending(kraken);
         let invalid = self.cooling.validation_error();
 
@@ -142,10 +138,6 @@ impl Shell {
             ),
         };
 
-        let mode_options: Vec<SelectOption> = CoolingMode::ALL
-            .into_iter()
-            .map(|mode| SelectOption::new(mode.value(), mode.label()))
-            .collect();
         let profiles: Vec<SelectOption> = self
             .link
             .profiles()
@@ -158,136 +150,114 @@ impl Shell {
             .unwrap_or(SAFE_PROFILE_NAME)
             .to_string();
 
-        let mut surface = screen(
-            "Cooling",
-            "Pump, fan and the onboard liquid-temperature curve.",
-        )
-        .child(block(
-            // The program on its own card, above the channels it governs.
-            // Which program is running and which profile selected it is one
-            // question, and it is a different one from what each channel is
-            // doing about it, so the two are separate cards.
-            eyebrow("Program"),
-            setting_card([
-                setting_line(
-                    SelectId::CoolingMode.label(),
-                    Some("What the pump and the fan follow.".into()),
-                    div().w(COOLING_SELECT_WIDTH).child(self.select(
-                        SelectField {
-                            id: SelectId::CoolingMode,
-                            options: mode_options,
-                            selected: self.cooling.mode.value().to_string(),
-                            // Choosing a mode is an edit like any other now, so
-                            // it carries the same per-capability gate the
-                            // profile selector beside it does, and for the same
-                            // reason.
-                            state: self.link.write_state(),
-                            tab_index: COOLING_TAB_MODE,
-                        },
-                        cx,
-                        |shell, value, cx| {
-                            if let Some(mode) = CoolingMode::from_value(value) {
-                                shell.cooling.set_mode(mode);
-                                shell.schedule_write(WriteTarget::Cooling, cx);
-                            }
-                        },
-                    )),
-                ),
-                setting_line(
-                    SelectId::Profile.label(),
-                    Some("Cooling, lighting and the panel, stored together.".into()),
-                    div().w(COOLING_SELECT_WIDTH).child(self.select(
-                        SelectField {
-                            id: SelectId::Profile,
-                            options: profiles,
-                            selected: active,
-                            // Activating a profile is a write. It is disabled
-                            // for the same reasons every other write control is.
-                            state: self.link.write_state(),
-                            tab_index: COOLING_TAB_PROFILE,
-                        },
-                        cx,
-                        |shell, value, _| {
-                            shell.feed.send(Command::ActivateProfile(value.to_string()));
-                        },
-                    )),
-                ),
-            ]),
-        ));
+        // One editor, whatever the hardware runs now. A curve is the most
+        // permissive program the Kraken takes: a flat one is a fixed speed,
+        // and the firmware's own program is what the daemon falls back to on
+        // its own. The other two stay in the protocol for that fallback and
+        // for scripts, and the curve card says when one of them is in force.
+        let editor = self.curve_card(cx);
 
-        // Who changed the program, when it was not this window, under the
-        // card that holds it.
-        surface = surface.children(self.change_notice(Domain::Cooling));
+        let mut surface =
+            screen("Cooling", "How the pump and the fan are driven.").child(self.cooling_tiles());
 
         for alert in self.link.alerts() {
             surface = surface.child(Note::new(NoteLevel::Critical, alert.message()).render());
         }
 
+        surface = surface.child(block(
+            eyebrow("Curve"),
+            div()
+                .flex()
+                .flex_col()
+                .gap(space::MD)
+                .w_full()
+                .min_w_0()
+                .child(editor)
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(space::MD)
+                        .w_full()
+                        .min_w_0()
+                        .child(
+                            // The only way back. An edit is already on the
+                            // hardware, so this is not an undo: it puts the
+                            // editor back on what the device reports it is
+                            // running, which is what an operator needs after a
+                            // refusal or after an edit they did not mean to
+                            // make.
+                            Button::new("cooling-revert", "Revert to hardware")
+                                .tab_index(COOLING_TAB_REVERT)
+                                .render()
+                                .on_click(cx.listener(|shell, _, _, cx| {
+                                    let kraken = shell.kraken().cloned();
+                                    shell.cooling.cancel(kraken.as_ref());
+                                    shell.sent = None;
+                                    shell.schedule_write(WriteTarget::Cooling, cx);
+                                })),
+                        )
+                        // Beside the way back rather than after the profile:
+                        // the status of a write belongs to the edit it is
+                        // about, and it is the only thing on its side of the
+                        // line, so it appears and disappears without moving
+                        // anything.
+                        .children(pending.then(write_status)),
+                ),
+        ));
+
+        // Who changed the program, when it was not this window, under the
+        // editor that holds it.
+        surface = surface.children(self.change_notice(Domain::Cooling));
+
         surface
-            .child(block(
-                // The freshness a description would carry is on every reading
-                // already, through the Stale and N/A qualifiers `readback` adds.
-                eyebrow("Channels"),
-                row_panel()
-                    .child(self.channel_row(Channel::Pump, &pump_write, cx))
-                    .child(self.channel_row(Channel::Fan, &fan_write, cx)),
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .justify_between()
-                    .gap(space::MD)
-                    .w_full()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(space::SM)
-                            .child(
-                                // The only way back. An edit is already on the
-                                // hardware, so this is not an undo: it puts the
-                                // editor back on what the device reports it is
-                                // running, which is what an operator needs after
-                                // a refusal or after an edit they did not mean
-                                // to make.
-                                Button::new("cooling-revert", "Revert to hardware")
-                                    .tab_index(COOLING_TAB_REVERT)
-                                    .render()
-                                    .on_click(cx.listener(|shell, _, _, cx| {
-                                        let kraken = shell.kraken().cloned();
-                                        shell.cooling.cancel(kraken.as_ref());
-                                        shell.sent = None;
-                                        shell.schedule_write(WriteTarget::Cooling, cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("cooling-save", "Save as profile")
-                                    .state(self.link.write_state())
-                                    .tab_index(COOLING_TAB_SAVE)
-                                    .render()
-                                    .on_click(
-                                        cx.listener(|shell, _, _, cx| shell.save_profile(cx)),
-                                    ),
-                            )
-                            .child(self.delete_button(COOLING_TAB_DELETE, cx)),
-                    )
-                    // Opposite the buttons rather than after them: the status of
-                    // a write is not a fourth action, and a sentence that shares
-                    // a line with three buttons reads as a label for the last
-                    // one. It is the only thing on its side of the line, so it
-                    // appears and disappears without moving anything.
-                    .children(pending.then(write_status)),
-            )
             .children(
                 program_state
                     .message()
                     .map(|reason| Note::new(NoteLevel::Warning, reason.to_string()).render()),
             )
             .children(self.outcome_note(CommandSubject::is_cooling))
+            .child(block(
+                eyebrow("Profile"),
+                setting_card([
+                    setting_line(
+                        SelectId::Profile.label(),
+                        Some("Cooling, lighting and the panel, stored together.".into()),
+                        div().w(COOLING_SELECT_WIDTH).child(self.select(
+                            SelectField {
+                                id: SelectId::Profile,
+                                options: profiles,
+                                selected: active,
+                                // Activating a profile is a write. It is
+                                // disabled for the same reasons every other
+                                // write control is.
+                                state: self.link.write_state(),
+                                tab_index: COOLING_TAB_PROFILE,
+                            },
+                            cx,
+                            |shell, value, _| {
+                                shell.feed.send(Command::ActivateProfile(value.to_string()));
+                            },
+                        )),
+                    ),
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(space::SM)
+                        .px(crate::theme::SETTING_ROW_PADDING_X)
+                        .py(crate::theme::SETTING_ROW_PADDING_Y)
+                        .child(
+                            Button::new("cooling-save", "Save as profile")
+                                .state(self.link.write_state())
+                                .tab_index(COOLING_TAB_SAVE)
+                                .render()
+                                .on_click(cx.listener(|shell, _, _, cx| shell.save_profile(cx))),
+                        )
+                        .child(self.delete_button(COOLING_TAB_DELETE, cx)),
+                ]),
+            ))
     }
 
     /// Delete the active profile, in two deliberate activations.

@@ -167,6 +167,26 @@ impl ChannelEditor {
         }
     }
 
+    /// Take every setting of `other` but its channel.
+    ///
+    /// What editing every channel at once does: the channel shown takes the
+    /// edit, and the others take its whole look, so they end up identical
+    /// rather than sharing the one field that moved.
+    pub fn copy_look_from(&mut self, other: &Self) {
+        let channel = self.channel;
+        *self = other.clone();
+        self.channel = channel;
+    }
+
+    /// Whether `other` is set up to show the same thing as this channel.
+    pub fn same_look(&self, other: &Self) -> bool {
+        self.mode == other.mode
+            && self.color.eq_ignore_ascii_case(&other.color)
+            && self.brightness == other.brightness
+            && self.speed == other.speed
+            && self.direction == other.direction
+    }
+
     /// Load this row from a program the daemon reported committed.
     ///
     /// Off keeps the color and the brightness the row was showing, because Off
@@ -470,5 +490,20 @@ mod tests {
         editor.sync(&[]);
         assert!(editor.channels().is_empty());
         assert!(editor.channel(1).is_none());
+    }
+
+    #[test]
+    fn copying_a_look_keeps_the_channel_it_is_written_to() {
+        let mut shown = ChannelEditor::new(1);
+        shown.color = "FF3B30".to_string();
+        shown.brightness = 40;
+        shown.mode = LightingMode::Effect(LightingEffect::Breathing);
+        let mut other = ChannelEditor::new(3);
+        assert!(!other.same_look(&shown));
+
+        other.copy_look_from(&shown);
+        assert_eq!(other.channel, 3, "the copy never readdresses the write");
+        assert!(other.same_look(&shown));
+        assert_eq!(other.program(), shown.program());
     }
 }

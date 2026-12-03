@@ -7,12 +7,15 @@
 //! interface can be checked as a system: the contrast tests below run against
 //! these values, not against a screenshot.
 //!
-//! The system is Paneflow's, taken whole rather than sampled: its dark palette
-//! (`theme::model::ui_colors_with`, dark branch), its geometry and its type
-//! scale, as `DESIGN.md` in that repository states them. Kori used to keep a
-//! violet accent of its own to tell the two windows apart; it now wears
-//! Paneflow's teal, and the window title is what says which product is open.
-//! Nothing here reuses a vendor logo, asset or wordmark.
+//! The system is Paneflow's, taken whole rather than sampled: its Classic
+//! interface style (the edge-to-edge shell, the Settings kit, the menu
+//! contract) and its Cursor Dark preset (`cursor_dark_ui` in
+//! `src-app/src/theme/builtin.rs`), as `DESIGN.md` in that repository states
+//! them. Where a role is a translucent wash in Paneflow, the value here is that
+//! wash composited over the surface it is drawn on, measured on a capture of
+//! Paneflow 0.20.0 at 100% scale on 2026-12-02, so the contrast tests below can
+//! read it as one opaque color. Nothing here reuses a vendor logo, asset or
+//! wordmark.
 
 use gpui::{Font, FontFeatures, FontStyle, FontWeight, Hsla, Pixels, Rgba, px};
 use std::sync::Arc;
@@ -105,40 +108,43 @@ impl From<kori_core::lighting::Rgb> for Color {
     }
 }
 
-/// The palette: Paneflow Dark, role for role.
+/// The palette: Paneflow's Cursor Dark preset, role for role.
 pub mod color {
     use super::Color;
 
-    /// The shell: title bar, navigation rail and the ground around the panel.
-    /// Paneflow's `overlay`, which is what its cockpit chrome paints.
-    pub const RAIL: Color = Color::rgb(0x141414);
-    /// The main panel the screens are laid on. Paneflow's `base`.
+    /// The shell: title band, navigation rail and the window ground. Cursor
+    /// Dark's `surface`, which is also its title bar color.
+    pub const RAIL: Color = Color::rgb(0x181818);
+    /// The page the screens are laid on. Cursor Dark's `base`.
     ///
-    /// Lighter than the shell around it, which is what makes the inset panel
-    /// read as a card without a shadow.
-    pub const SURFACE: Color = Color::rgb(0x181818);
-    /// A card on the panel. Paneflow's `card`, the role its Settings cards
-    /// and dialogs are drawn on.
-    pub const PANEL: Color = Color::rgb(0x232323);
-    /// Input and control fill. Paneflow's `subtle`, one step above a card so a
-    /// control on one stays visible.
-    pub const CONTROL: Color = Color::rgb(0x2a2a2a);
+    /// Darker than the rail beside it: the Classic shell separates the two
+    /// with a hairline rather than with an inset card, and the page reads as
+    /// the deeper well the cards sit in.
+    pub const SURFACE: Color = Color::rgb(0x141414);
+    /// A card on the page. Paneflow's `kit::group` paints white at 0.031 over
+    /// the page; this is that composite.
+    pub const PANEL: Color = Color::rgb(0x1b1b1b);
+    /// The edge of a card: the text color at 0.04 over it, `kit::rule`.
+    pub const CARD_EDGE: Color = Color::rgb(0x242424);
+    /// Input and control fill: a select trigger, a secondary button. Measured
+    /// on Paneflow's select trigger.
+    pub const CONTROL: Color = Color::rgb(0x272727);
     /// The same fill under the pointer: [`CONTROL`] moved 6% toward [`TEXT`],
     /// which is Paneflow's `select_trigger` and `secondary_button` alike.
-    pub const CONTROL_HOVER: Color = Color::rgb(0x353535);
-    /// Low-contrast separator. Paneflow's `border`.
-    pub const SEPARATOR: Color = Color::rgb(0x252525);
-    /// Surface a floating menu is drawn on: Paneflow's `surface` lifted by
-    /// 0.035 in HSL lightness, which is how `select_menu_surface` puts a menu
-    /// in front of the page without a shadow.
-    pub const MENU: Color = Color::rgb(0x2a2a2a);
-    /// The empty part of a track: [`TEXT_MUTED`] at 0.30 over a card, which is
-    /// Paneflow's toggle track when off, kept opaque so it can be measured.
-    pub const TRACK: Color = Color::rgb(0x494949);
+    pub const CONTROL_HOVER: Color = Color::rgb(0x333333);
+    /// Hairlines: the rail divider, the title band rule, a control's edge.
+    /// Cursor Dark's `border`.
+    pub const SEPARATOR: Color = Color::rgb(0x292929);
+    /// Surface a floating menu is drawn on: `surface` lifted by 0.035 in HSL
+    /// lightness, Paneflow's `select_menu_surface`.
+    pub const MENU: Color = Color::rgb(0x212121);
+    /// The empty part of a track: the text color at 0.14 over a card, which is
+    /// Paneflow's `kit` switch track when off.
+    pub const TRACK: Color = Color::rgb(0x393939);
 
-    /// Paneflow's `accent`. Links, selected metadata and data: the readings,
-    /// the curve, the history. Never a fill under text.
-    pub const ACCENT: Color = Color::rgb(0x57d5c4);
+    /// Cursor Dark's `accent`, its pale blue. Links, selected metadata and
+    /// data: the readings, the curve, the history. Never a fill under text.
+    pub const ACCENT: Color = Color::rgb(0xa0d0f0);
     /// Paneflow's toggle blue: the filled part of a track a pointer drags.
     pub const SWITCH: Color = Color::rgb(0x339cff);
     /// A solid action under a white label: Paneflow's update blue, the one
@@ -149,22 +155,36 @@ pub mod color {
     /// Focus ring. Paneflow's `FOCUS_BLUE`.
     pub const FOCUS: Color = Color::rgb(0x007aff);
 
-    /// Paneflow's `text`. Hue-free, as every neutral of the shell is.
-    pub const TEXT: Color = Color::rgb(0xdddddd);
-    /// Paneflow's `muted`: secondary text, icons at rest, eyebrows.
-    pub const TEXT_MUTED: Color = Color::rgb(0xa0a0a0);
+    /// The wordmark's five bands, top to bottom: ice at the crown down to the
+    /// action blue at the foot. The pixel build is Mistral's logo's, the
+    /// colors are not: its yellow-to-red ramp is that company's identity, and
+    /// a cold ramp is what a cooling tool's own name should wear. Each step is
+    /// a token already in this palette but the middle one, which sits halfway
+    /// between its neighbors.
+    pub const WORDMARK: [Color; 5] = [
+        Color::rgb(0xe0f6ff),
+        ACCENT,
+        Color::rgb(0x66b3f0),
+        SWITCH,
+        SOLID,
+    ];
+
+    /// Cursor Dark's `text`. Hue-free, as every neutral of the shell is.
+    pub const TEXT: Color = Color::rgb(0xf0f0f0);
+    /// Cursor Dark's `muted`: secondary text, icons at rest, eyebrows.
+    pub const TEXT_MUTED: Color = Color::rgb(0x9d9d9d);
     pub const TEXT_DISABLED: Color = Color::rgb(0x6b6b6b);
     /// Text drawn on top of a solid fill.
     pub const TEXT_ON_SOLID: Color = Color::rgb(0xffffff);
 
-    /// Paneflow's `vc_added`.
+    /// Cursor Dark's `vc_added`.
     pub const SUCCESS: Color = Color::rgb(0x57d992);
-    /// Paneflow's `vc_modified`.
+    /// Cursor Dark's `vc_modified`.
     pub const WARNING: Color = Color::rgb(0xffd166);
     /// The word a failure is named in: an error, a stalled channel, a device
     /// that did not answer. A text color, held to the full 4.5:1 on every
     /// surface it is written on, which is why it is a light red rather than a
-    /// saturated one. Paneflow's `vc_deleted`, which is the same tradeoff.
+    /// saturated one. Cursor Dark's `vc_deleted`, which is the same tradeoff.
     pub const DANGER: Color = Color::rgb(0xff6f6a);
 
     /// Fill of a destructive action. Paneflow's fixed `#ff453a`, the system
@@ -181,18 +201,24 @@ pub mod color {
     /// Text drawn on top of a destructive fill.
     pub const TEXT_ON_DESTRUCTIVE: Color = Color::rgb(0xffffff);
 
-    /// The entities the Monitoring charts plot, one hue each.
+    /// The entities the Monitoring charts plot: three steps of the
+    /// wordmark's blue, told apart by lightness rather than by hue.
     ///
-    /// Color follows the entity, never its rank: the CPU is this teal in every
-    /// chart that draws it. The three are dark-mode categorical steps, held
-    /// inside the OKLCH lightness band 0.48 to 0.67 so none of them shouts
-    /// over the others, and run through the dataviz validator on the card
-    /// surface: together on the temperature chart they clear every all-pairs
-    /// check (worst CVD separation 13.0, worst normal-vision 19.9). The CPU
-    /// teal is [`ACCENT`] stepped down into that band.
-    pub const SERIES_CPU: Color = Color::rgb(0x35a898);
-    pub const SERIES_GPU: Color = Color::rgb(0xd95926);
-    pub const SERIES_COOLANT: Color = Color::rgb(0x9085e9);
+    /// Color follows the entity, never its rank: the CPU is this ice in every
+    /// chart that draws it. Lightness is the one dimension every form of
+    /// color blindness keeps, and no cool trio of hues survives it: blue and
+    /// violet collapse under protanopia and deuteranopia whatever their steps
+    /// (worst separation 1.0 to 3.7 in the dataviz validator). Run through
+    /// that validator on the card surface, these three clear the all-pairs
+    /// checks that tell series apart (worst CVD separation 15.5, worst
+    /// normal-vision 17.1) and each holds 3:1 on the card. The validator's
+    /// lightness band and chroma floor, which keep a multi-hue palette even,
+    /// are what this trio knowingly leaves: the ice is near white by design.
+    /// The legend beside the chart names each one, so identity is never
+    /// carried by the shade alone.
+    pub const SERIES_CPU: Color = Color::rgb(0xc4e6ff);
+    pub const SERIES_GPU: Color = Color::rgb(0x4aa3ff);
+    pub const SERIES_COOLANT: Color = Color::rgb(0x2563eb);
     /// "Changed by ..." under a control another client changed.
     ///
     /// Not a warning: nothing is wrong, someone else acted. A blue apart from
@@ -200,25 +226,67 @@ pub mod color {
     /// body-sized text on a card and on a lit row.
     pub const EXTERNAL_CHANGE: Color = Color::rgb(0x7ab8ff);
     /// A gridline: one step off the card, solid, recessive.
-    pub const GRID: Color = Color::rgb(0x303030);
-    /// The overview dials' fill, from the foot of the sweep to the head of
-    /// what it has reached: the panel's own default band, so a dial on the
-    /// screen and the ring on the glass wear the same two colors.
+    pub const GRID: Color = Color::rgb(0x2a2a2a);
+    /// The overview dials' ramp, from the foot of the scale to its end: the
+    /// wordmark's bands read upward, deep blue at zero to ice at the limit.
     ///
-    /// Under the 3:1 a mark is held to elsewhere in this file, and knowingly:
-    /// the foot measures 2.01:1 on [`PANEL`] and the head 3.45:1. A dial is
-    /// never read from its arc alone, since the value is written inside it.
-    pub const GAUGE_FOOT: Color = Color::rgb(0x6b00de);
-    pub const GAUGE_HEAD: Color = Color::rgb(0xd600bf);
+    /// Bound to the scale, not to the arc: a point of the dial takes the
+    /// color of where it sits on the whole sweep, so a low reading is a short
+    /// stroke of deep blue and only a high one reaches the light end. A ramp
+    /// stretched over whatever the arc reached squeezed both ends of it into
+    /// a few pixels at a low reading, which read as two dots.
+    ///
+    /// The panel's default bands take the two ends of this same ramp, so the
+    /// glass and the window wear one palette.
+    pub const GAUGE: [Color; 5] = [
+        WORDMARK[4],
+        WORDMARK[3],
+        WORDMARK[2],
+        WORDMARK[1],
+        WORDMARK[0],
+    ];
+
+    /// The wash under a line of the trend chart, at the line's own height:
+    /// its color at this alpha, gone by [`CHART_AREA_FADE`] of the way to the
+    /// baseline. Faint and short enough that three of them laid over one
+    /// another stay a tint rather than pooling into a block at the foot.
+    pub const CHART_AREA: f32 = 0.12;
+    pub const CHART_AREA_FADE: f32 = 0.75;
+    /// The halo around the dot that marks where a line is now.
+    pub const CHART_HALO: f32 = 0.24;
+    /// The wash under the cooling curve, at its highest node: deeper than a
+    /// trend line's, since there is one curve on the plot rather than three.
+    pub const CURVE_AREA: f32 = 0.22;
+    /// The edge around a dot of content color, white at this alpha: enough to
+    /// keep a black or a near-black dot from dissolving into the card, faint
+    /// enough not to tint a light one.
+    pub const SWATCH_OUTLINE: f32 = 0.10;
+    /// The halo a lit channel ring casts, its own color at this alpha.
+    pub const RING_GLOW: f32 = 0.45;
+    /// A banner that offers an action rather than warns: the switch blue at
+    /// this alpha.
+    pub const OFFER_WASH: f32 = 0.10;
 
     /// The translucent washes every row, menu item and nav entry is lit with.
     ///
     /// Paneflow has one highlight material: an alpha of the text color, never a
-    /// per-component fill. These are its four steps.
+    /// per-component fill. A row of a card takes `kit::Ink::hover` and
+    /// `pressed`, a menu row the menu contract's 0.06, and a navigation entry
+    /// the sidebar hover tint, which the Settings navigation also uses for the
+    /// page that is open.
     pub const WASH_HOVER: f32 = 0.05;
-    pub const WASH_SELECTED: f32 = 0.10;
-    pub const NAV_HOVER: f32 = 0.10;
+    pub const WASH_SELECTED: f32 = 0.09;
+    pub const MENU_HOVER: f32 = 0.06;
+    pub const NAV_WASH: f32 = 0.10;
+    /// The entry of the main rail the operator is standing in: Paneflow's
+    /// `sidebar_tab_active_background`, a step above the hover wash so the two
+    /// read apart.
     pub const NAV_ACTIVE: f32 = 0.16;
+    /// A caption button at rest, under the pointer and pressed: Paneflow's
+    /// Linux caption washes of the text color.
+    pub const CAPTION_REST: f32 = 0.08;
+    pub const CAPTION_HOVER: f32 = 0.16;
+    pub const CAPTION_PRESSED: f32 = 0.24;
 }
 
 /// Type scale, Paneflow's `ui_primitives` constants plus its two headings.
@@ -227,18 +295,25 @@ pub mod text {
 
     /// Micro chips and hints.
     pub const LABEL_XS: Pixels = px(10.0);
-    /// Eyebrows and descriptions.
+    /// Eyebrows, section heads and group labels.
     pub const LABEL_SM: Pixels = px(11.0);
-    /// Body text, and the size of the interface at its root.
+    /// Body text, the lines under a row title, and the size of the interface
+    /// at its root.
     pub const BODY: Pixels = px(12.0);
-    /// A row title that has to outrank body.
+    /// A row title that has to outrank body, and the page description.
     pub const BODY_EMPHASIS: Pixels = px(13.0);
     /// Card titles and empty-state titles.
     pub const TITLE: Pixels = px(14.0);
-    /// Navigation rail entries, set larger in the system face as Paneflow's.
+    /// Navigation rail entries and menu rows: Paneflow sets both at 14.
     pub const NAV: Pixels = px(14.0);
     /// Line height of a navigation entry.
     pub const NAV_LINE: Pixels = px(20.0);
+    /// Line height of a row title, and of the lines under it.
+    pub const ROW_LINE: Pixels = px(18.0);
+    pub const LINE_SM: Pixels = px(16.0);
+    pub const LINE_XS: Pixels = px(14.0);
+    /// Line height of the page description.
+    pub const BODY_LINE: Pixels = px(20.0);
     /// A large reading, where the number is the whole point of the tile.
     pub const READING: Pixels = px(20.0);
     /// The page heading.
@@ -246,9 +321,8 @@ pub mod text {
 }
 
 /// The interface face, bundled so every machine renders the same letters.
+/// Paneflow sets it on the root element, the rail included.
 pub const UI_FONT: &str = "Geist";
-/// The navigation rail keeps the platform's own face, as Paneflow's does.
-pub const NAV_FONT: &str = ".SystemUIFont";
 
 /// Spacing scale, in logical pixels.
 pub mod space {
@@ -264,50 +338,88 @@ pub mod space {
 /// Minimum size of a pointer target a row offers, in logical pixels.
 pub const TARGET_MIN: Pixels = px(40.0);
 
-/// Width of the navigation rail.
+/// Width of the navigation rail, the same in the app and in Settings so the
+/// shell never changes shape between the two.
 ///
-/// Narrower than the 300 Paneflow's rail holds: its minimum window is 800 wide
-/// around a terminal grid, and this one is 920 around a column of cards that
-/// still has to fit a device row on one line.
-pub const RAIL_WIDTH: Pixels = px(220.0);
-/// Geometry of one navigation entry: Paneflow's sidebar row.
+/// Paneflow's Settings navigation is a fixed 300, and its Workspaces rail
+/// resizes from 240 up, giving way so the panel beside it keeps its room.
+/// Kori's rail does both: 300 once the page column has reached its 700-pixel
+/// cap with room to spare, and down to Paneflow's 240 floor before the column
+/// has to narrow, so a 920-pixel window still holds a device row on one line.
+/// `shell::rail_width` resolves it.
+pub const RAIL_WIDTH: Pixels = px(300.0);
+pub const RAIL_MIN_WIDTH: Pixels = px(240.0);
+/// Geometry of one navigation entry, Paneflow's sidebar row
+/// (`app/sidebar/style.rs`): at least 32 tall, 8 in from the rail edge,
+/// padded 7 by 6, 2 apart.
 pub const NAV_ROW_HEIGHT: Pixels = px(32.0);
 pub const NAV_ROW_MARGIN: Pixels = px(8.0);
 pub const NAV_ROW_PADDING_X: Pixels = px(7.0);
+pub const NAV_ROW_PADDING_Y: Pixels = px(6.0);
 pub const NAV_ROW_GAP: Pixels = px(2.0);
-pub const NAV_ROW_RADIUS: Pixels = px(9.0);
-pub const NAV_ICON_SIZE: Pixels = px(17.0);
+/// Classic's `rail_row_radius`: 8 on a 32-pixel row, circular.
+pub const NAV_ROW_RADIUS: Pixels = px(8.0);
+/// A navigation glyph in Paneflow's 20-pixel folder slot, set on the label's
+/// line the way `sidebar_glyph_top` sets it: `ceil((20 - 15) / 2)` from the top
+/// of the 20-pixel line, not centered on the half pixel.
+pub const NAV_ICON_SIZE: Pixels = px(15.0);
+pub const NAV_ICON_SLOT: Pixels = px(20.0);
+pub const NAV_ICON_TOP: Pixels = px(3.0);
+/// Gap between the glyph slot and the label of a navigation entry.
+pub const NAV_TITLE_GAP: Pixels = px(8.0);
+/// The rail header above the destinations, Paneflow's `Workspaces` band: 36
+/// tall, 8 in on both sides and 8 off its foot, its label another 7 in so it
+/// starts where the row glyphs do.
+pub const RAIL_HEADER_HEIGHT: Pixels = px(36.0);
+pub const RAIL_HEADER_INSET: Pixels = px(8.0);
+pub const RAIL_HEADER_LABEL_INSET: Pixels = px(7.0);
+/// What the header calls the list under it. Paneflow names its list
+/// `Workspaces`; Kori's three destinations are views of the hardware.
+pub const RAIL_HEADING: &str = "Hardware";
+/// The footer under the destinations, Paneflow's: 9.5 above and below the
+/// 36-pixel row that holds the Settings button.
+pub const RAIL_FOOTER_PADDING: Pixels = px(9.5);
+/// The Settings button at the foot of the rail: 36 square, radius 12, an
+/// 18-pixel gear for optical balance with Paneflow's 20-pixel filter glyph.
+pub const RAIL_BUTTON: Pixels = px(36.0);
+pub const RAIL_BUTTON_RADIUS: Pixels = px(12.0);
+pub const RAIL_BUTTON_GLYPH: Pixels = px(18.0);
+/// Indent of a group label in the navigation: the row margin plus its
+/// padding, so the label starts where the glyphs do.
+pub const NAV_GROUP_INDENT: Pixels = px(15.0);
 
-/// Inset of the main panel from the shell, on its right and bottom edges.
-pub const PANEL_INSET: Pixels = px(4.0);
-/// Corner radius of the main panel, the same curve as the window's.
-pub const PANEL_RADIUS: Pixels = px(10.0);
-
-/// Corner radius of a field: a select trigger, a color field.
+/// Corner radius of a field: a select trigger, a color field. Classic's
+/// settings control radius.
 pub const RADIUS: Pixels = px(8.0);
-/// Corner radius of a row, a button and a menu item: Paneflow's `ROW_RADIUS`,
-/// drawn as a continuous corner.
-pub const ROW_RADIUS: Pixels = px(14.0);
-/// Corner radius of a card: Paneflow's `SETTINGS_CARD_RADIUS`.
-pub const CARD_RADIUS: Pixels = px(20.0);
-/// Inset of the rows inside a card of rows, so a row of [`ROW_RADIUS`] sits
-/// concentric with the [`CARD_RADIUS`] around it.
+/// Corner radius of a button: Paneflow's `kit::button` at its small size.
+pub const BUTTON_RADIUS: Pixels = px(6.0);
+/// Corner radius of a card: Paneflow's `kit::CARD_RADIUS`, circular.
+pub const CARD_RADIUS: Pixels = px(12.0);
+/// Inset of the rows inside a card of rows.
 pub const CARD_ROW_INSET: Pixels = px(6.0);
-/// Padding of a card whose content is fields or prose.
+/// Corner radius of a row inside a card of rows: concentric with the card
+/// through the inset, `CARD_RADIUS - CARD_ROW_INSET`.
+pub const ROW_RADIUS: Pixels = px(6.0);
+/// Padding of a card whose content is fields or prose: a kit row's.
 pub const CARD_PADDING_X: Pixels = px(16.0);
-pub const CARD_PADDING_Y: Pixels = px(14.0);
+pub const CARD_PADDING_Y: Pixels = px(12.0);
 /// Padding of one setting line: a title on the left, its control on the right.
 pub const SETTING_ROW_PADDING_X: Pixels = px(16.0);
-pub const SETTING_ROW_PADDING_Y: Pixels = px(10.0);
+pub const SETTING_ROW_PADDING_Y: Pixels = px(12.0);
 /// Width of the visible focus ring, in logical pixels.
 pub const FOCUS_RING: Pixels = px(2.0);
 
 /// The reading column a screen is laid out in: Paneflow's Settings column.
 pub const COLUMN_MAX_WIDTH: Pixels = px(700.0);
 pub const COLUMN_PADDING: Pixels = px(28.0);
-/// Space between two blocks of a page, and under an eyebrow.
-pub const BLOCK_GAP: Pixels = px(24.0);
+/// Space between two sections of a page, and under the page heading:
+/// `kit::SECTION_GAP`.
+pub const BLOCK_GAP: Pixels = px(32.0);
+/// Space between a section head and its card: `kit::SECTION_HEAD_GAP`.
 pub const EYEBROW_GAP: Pixels = px(8.0);
+/// Inset of the page heading and of every section head, so their letters
+/// line up with the text of the rows below: `kit::TEXT_INSET`.
+pub const TEXT_INSET: Pixels = px(17.0);
 
 /// Height of one line of the device strip.
 ///
@@ -316,55 +428,133 @@ pub const EYEBROW_GAP: Pixels = px(8.0);
 /// is sized like a caption rather than like a row.
 pub const DEVICE_LINE_HEIGHT: Pixels = px(22.0);
 
-/// Height of a control pill: a select, a color field, a slider.
+/// Height of a control: a select, a color field, a slider, a button.
 ///
-/// One height for all three, so a row that carries two different controls has
-/// them on the same baseline: Paneflow's 10 by 6 select padding around a body
-/// line, plus the reserved focus ring.
+/// One height for all four, so a row that carries two different controls has
+/// them on the same baseline: Paneflow's 28-pixel select trigger and small
+/// `kit::button`, plus the focus ring reserved around them.
 pub const CONTROL_HEIGHT: Pixels = px(32.0);
-/// Height of a button: Paneflow's `secondary_button`, 10 by 4 around a body
-/// line, plus the ring.
-pub const BUTTON_HEIGHT: Pixels = px(30.0);
+pub const BUTTON_HEIGHT: Pixels = px(32.0);
 /// Width clamp of a select trigger.
 pub const SELECT_MIN_WIDTH: Pixels = px(190.0);
 pub const SELECT_MAX_WIDTH: Pixels = px(260.0);
 
-/// Side of a color swatch, and the radius that goes with it.
-pub const SWATCH_SIZE: Pixels = px(18.0);
-pub const SWATCH_RADIUS: Pixels = px(5.0);
+/// A palette cell, focus ring included: the ring a chosen color wears sits
+/// inside it, and the dot of the color inside that.
+pub const SWATCH_CELL: Pixels = px(30.0);
+pub const SWATCH_DOT: Pixels = px(18.0);
+/// The hue strip: its rail, and the knob that rides it.
+pub const HUE_TRACK: Pixels = px(10.0);
+pub const HUE_KNOB: Pixels = px(18.0);
+/// One of the panel's color chips: wide enough for "Background" over its
+/// digits.
+pub const COLOR_CHIP_WIDTH: Pixels = px(132.0);
+/// The ring a lighting channel is drawn as at the head of its segment, and
+/// the width of its band: two pixels, so it still reads as a ring and not as
+/// a dot at this size.
+pub const CHANNEL_RING: Pixels = px(12.0);
+pub const CHANNEL_RING_WIDTH: Pixels = px(2.0);
+/// How far a lit ring's halo spreads: half the ring, so the glow stays inside
+/// the segment it lights.
+pub const RING_GLOW_BLUR: Pixels = px(6.0);
+/// The figures beside a slider, wide enough for "100%".
+pub const READOUT_WIDTH: Pixels = px(40.0);
 
-/// Geometry of a floating menu, taken from Paneflow's `menu_panel`.
+/// Geometry of a floating menu: Paneflow's menu contract, the same in every
+/// interface style.
 ///
-/// A 34-pixel row clamps its continuous corner to 11, and the 7 pixels of
-/// surface padding land it concentric inside the 18 of the menu.
-pub const MENU_RADIUS: Pixels = px(18.0);
-pub const MENU_PADDING: Pixels = px(7.0);
+/// Radius 8 and 4 pixels of padding around 28-pixel rows of radius 4, so a row
+/// sits concentric in the menu.
+pub const MENU_RADIUS: Pixels = px(8.0);
+pub const MENU_PADDING: Pixels = px(4.0);
 pub const MENU_MIN_WIDTH: Pixels = px(200.0);
 pub const MENU_MAX_WIDTH: Pixels = px(280.0);
 pub const MENU_MAX_HEIGHT: Pixels = px(400.0);
-pub const MENU_ROW_HEIGHT: Pixels = px(34.0);
-pub const MENU_ROW_GAP: Pixels = px(1.0);
+pub const MENU_ROW_HEIGHT: Pixels = px(28.0);
+pub const MENU_ROW_RADIUS: Pixels = px(4.0);
+pub const MENU_ROW_INSET: Pixels = px(8.0);
+pub const MENU_ROW_GAP: Pixels = px(0.0);
 /// Side of the glyph on a menu trigger, and of the check on a chosen row.
 pub const MENU_GLYPH_SIZE: Pixels = px(12.0);
-pub const MENU_CHECK_SIZE: Pixels = px(13.0);
+pub const MENU_CHECK_SIZE: Pixels = px(14.0);
 /// Gap between the control a menu belongs to and the menu itself.
-pub const MENU_OFFSET: Pixels = px(6.0);
+pub const MENU_OFFSET: Pixels = px(4.0);
 
 /// Window size the layout is designed for.
 pub const WINDOW_WIDTH: Pixels = px(920.0);
 pub const WINDOW_HEIGHT: Pixels = px(640.0);
+/// Size the window opens at, room permitting.
+///
+/// Larger than the size the layout is designed for: that one is the floor
+/// every screen has to hold, and opening on the floor left a desktop window
+/// cramped. At this width the page column reaches its cap and the rail its
+/// full width, so nothing grows past here but margins.
+pub const WINDOW_OPEN_WIDTH: Pixels = px(1280.0);
+pub const WINDOW_OPEN_HEIGHT: Pixels = px(820.0);
+/// Share of the display the window may take when it opens.
+const WINDOW_OPEN_SHARE: f32 = 0.9;
+
+/// The size to open the window at on a display of `display`, when the
+/// platform reports one.
+///
+/// [`WINDOW_OPEN_WIDTH`] by [`WINDOW_OPEN_HEIGHT`], held inside nine tenths of
+/// the display so a small laptop screen keeps a margin round it, and never
+/// under the size the layout is designed for unless the display itself is
+/// smaller than that.
+pub fn opening_size(display: Option<gpui::Size<Pixels>>) -> gpui::Size<Pixels> {
+    let wanted = gpui::size(WINDOW_OPEN_WIDTH, WINDOW_OPEN_HEIGHT);
+    let Some(display) =
+        display.filter(|display| display.width > Pixels::ZERO && display.height > Pixels::ZERO)
+    else {
+        return wanted;
+    };
+    let fit = |wanted: Pixels, floor: Pixels, room: Pixels| {
+        wanted.min(room * WINDOW_OPEN_SHARE).max(floor.min(room))
+    };
+    gpui::size(
+        fit(wanted.width, WINDOW_WIDTH, display.width),
+        fit(wanted.height, WINDOW_HEIGHT, display.height),
+    )
+}
+
+/// The key of a chart legend: a dot of the series color, and the gap between
+/// it, the series name and its value.
+pub const LEGEND_KEY: Pixels = px(8.0);
+pub const LEGEND_GAP: Pixels = px(6.0);
+
+/// Height of the cooling curve plot, axes included: tall enough that one
+/// percentage point is close to two pixels on the duty scale.
+pub const CURVE_EDITOR_HEIGHT: Pixels = px(248.0);
+/// The meter under a status tile's reading.
+pub const METER_HEIGHT: Pixels = px(4.0);
+/// An icon that names a reading or a channel beside its label.
+pub const GLYPH_TILE_ICON: Pixels = px(16.0);
+/// A segmented switch: its height, and the inset its segments sit in.
+pub const SEGMENT_HEIGHT: Pixels = px(30.0);
+pub const SEGMENT_INSET: Pixels = px(3.0);
+
+/// One block of the wordmark in the title band: five rows of 3 make it 15
+/// tall, and a whole number of logical pixels keeps every block edge on the
+/// device grid at 100% and 200% alike.
+pub const WORDMARK_BLOCK: Pixels = px(3.0);
 
 /// Client-side window decoration geometry, Paneflow's title bar.
 ///
 /// The bar is `1.75 * rem_size` and never shorter than this floor, so it grows
 /// with the interface scale instead of clipping its own controls.
-pub const TITLE_BAR_MIN_HEIGHT: Pixels = px(32.0);
-/// Side of one window control button.
-pub const TITLE_BAR_CONTROL: Pixels = px(20.0);
-/// Gap between two window control buttons.
+pub const TITLE_BAR_MIN_HEIGHT: Pixels = px(40.0);
+/// One caption button, Paneflow's `csd.rs` on Linux: a 24-pixel circle around
+/// a 14-pixel glyph.
+pub const TITLE_BAR_CONTROL: Pixels = px(24.0);
+pub const TITLE_BAR_CONTROL_GLYPH: Pixels = px(14.0);
+/// Gap between two caption buttons.
 pub const TITLE_BAR_CONTROL_GAP: Pixels = px(12.0);
-/// Inset between the window edge and the control group.
-pub const TITLE_BAR_INSET: Pixels = px(8.0);
+/// Inset on both sides of the caption group, so the last button sits 10 in
+/// from the window's trailing edge.
+pub const TITLE_BAR_INSET: Pixels = px(10.0);
+/// How long a caption button takes to reach its hovered wash, and to leave it:
+/// Paneflow's `HOVER_ANIMATION_DURATION`, eased out (quint).
+pub const HOVER_FADE: std::time::Duration = std::time::Duration::from_millis(120);
 /// Corner radius of the window itself, dropped edge by edge when tiled.
 pub const WINDOW_RADIUS: Pixels = px(10.0);
 /// Border the decorated surface draws around itself.
@@ -447,12 +637,17 @@ mod tests {
     #[test]
     fn text_stays_legible_on_every_wash() {
         for (surface, alpha) in [
-            (RAIL, NAV_HOVER),
+            (RAIL, NAV_WASH),
             (RAIL, NAV_ACTIVE),
+            // A caption glyph is drawn in the text color on its own wash, at
+            // rest, hovered and pressed. The glyph is not text, but the 4.5:1
+            // bar is the stricter one, and it holds.
+            (RAIL, CAPTION_REST),
+            (RAIL, CAPTION_HOVER),
+            (RAIL, CAPTION_PRESSED),
             (PANEL, WASH_HOVER),
             (PANEL, WASH_SELECTED),
-            (MENU, WASH_HOVER),
-            (MENU, WASH_SELECTED),
+            (MENU, MENU_HOVER),
         ] {
             let lit = washed(surface, alpha);
             let ratio = TEXT.contrast(lit);
@@ -461,11 +656,12 @@ mod tests {
                 "TEXT on {surface:?} washed at {alpha} is {ratio:.2}:1"
             );
         }
-        // Muted text rides on the rail entries and on the rows of a card, never
-        // on a menu item, which carries one label in the full text color.
+        // Muted text rides on the Settings navigation, lit at the hover wash
+        // whether open or hovered, and on the rows of a card. Never on a menu
+        // item or on the main rail, which carry one label in the full text
+        // color beside a glyph that only has to clear the 3:1 of a mark.
         for (surface, alpha) in [
-            (RAIL, NAV_HOVER),
-            (RAIL, NAV_ACTIVE),
+            (RAIL, NAV_WASH),
             (PANEL, WASH_HOVER),
             (PANEL, WASH_SELECTED),
         ] {
@@ -495,6 +691,24 @@ mod tests {
             );
         }
         assert!(SOLID_HOVER.luminance() < SOLID.luminance());
+    }
+
+    /// A logotype owes no contrast under WCAG, so this is the house's own
+    /// bar: every band of the name reads as a mark on the band it sits in.
+    #[test]
+    fn every_band_of_the_wordmark_stands_off_the_title_band() {
+        for band in WORDMARK {
+            let ratio = band.contrast(RAIL);
+            assert!(
+                ratio >= NON_TEXT_MIN,
+                "{band:?} on the title band is {ratio:.2}:1"
+            );
+        }
+        let lightness: Vec<f32> = WORDMARK.iter().map(|band| band.luminance()).collect();
+        assert!(
+            lightness.windows(2).all(|pair| pair[0] > pair[1]),
+            "the ramp darkens from crown to foot: {lightness:?}"
+        );
     }
 
     #[test]
@@ -571,18 +785,30 @@ mod tests {
             let ratio = series.contrast(PANEL);
             assert!(ratio >= NON_TEXT_MIN, "{series:?} on PANEL is {ratio:.2}:1");
         }
+        // One hue, so the steps between them are the whole encoding: each
+        // pair stands apart in lightness alone.
+        for (lighter, darker) in [(SERIES_CPU, SERIES_GPU), (SERIES_GPU, SERIES_COOLANT)] {
+            let ratio = lighter.contrast(darker);
+            assert!(ratio >= 1.8, "{lighter:?} and {darker:?} are {ratio:.2}:1");
+        }
         // Gridlines recede: visible, and nowhere near a mark.
         let grid = GRID.contrast(PANEL);
         assert!((1.05..1.5).contains(&grid), "grid is {grid:.2}:1");
     }
 
     #[test]
-    fn the_overview_dials_wear_the_panels_default_band() {
-        // Two spellings of one gradient: the panel's lives in the preset, the
-        // dial's here. Tied by a test so that changing one moves the other.
-        let band = kori_core::display::DisplayPreset::default_infographic().readings[0];
-        assert_eq!(Color::from(band.reading), GAUGE_FOOT);
-        assert_eq!(Color::from(band.band_end()), GAUGE_HEAD);
+    fn the_overview_dials_climb_the_wordmark_from_a_visible_foot() {
+        // The ramp starts as a mark on the card, not under it, so a reading
+        // of a few percent still shows.
+        for stop in GAUGE {
+            let ratio = stop.contrast(PANEL);
+            assert!(ratio >= NON_TEXT_MIN, "{stop:?} on PANEL is {ratio:.2}:1");
+        }
+        let lightness: Vec<f32> = GAUGE.iter().map(|stop| stop.luminance()).collect();
+        assert!(
+            lightness.windows(2).all(|pair| pair[0] < pair[1]),
+            "the ramp brightens toward the limit: {lightness:?}"
+        );
     }
 
     /// The notice is text, so it is held to the text bar on the card and on
@@ -667,18 +893,25 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_reads_as_a_card_on_the_shell_without_a_shadow() {
-        // Paneflow's ramp: the shell is the darkest surface, the main panel
-        // one step up, a card one more. The order is the whole depth model.
-        assert!(SURFACE.luminance() > RAIL.luminance());
+    fn the_surfaces_keep_cursor_darks_ramp() {
+        // The page is the deepest surface, the rail one step up beside it, a
+        // card one step up on the page and a control one more on the card. The
+        // order is the whole depth model of the Classic shell.
+        assert!(RAIL.luminance() > SURFACE.luminance());
         assert!(PANEL.luminance() > SURFACE.luminance());
+        assert!(CARD_EDGE.luminance() > PANEL.luminance());
         assert!(CONTROL.luminance() > PANEL.luminance());
+        assert!(CONTROL_HOVER.luminance() > CONTROL.luminance());
     }
 
     #[test]
     fn separators_stay_low_contrast_without_disappearing() {
-        let ratio = SEPARATOR.contrast(SURFACE);
-        assert!((1.1..2.5).contains(&ratio), "separator is {ratio:.2}:1");
+        // The hairline is what splits the rail from the page and the title
+        // band from the column, so it has to show against both.
+        for surface in [SURFACE, RAIL] {
+            let ratio = SEPARATOR.contrast(surface);
+            assert!((1.1..2.5).contains(&ratio), "separator is {ratio:.2}:1");
+        }
     }
 
     #[test]
@@ -700,15 +933,9 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_row_sits_concentric_inside_its_menu() {
-        // The continuous corner clamps to a third of the row height, so the
-        // radius a row actually paints is that clamp, and the padding is what
-        // separates it from the menu's own curve.
-        let painted = (f32::from(MENU_ROW_HEIGHT) / 3.0).min(f32::from(ROW_RADIUS));
-        let menu = painted + f32::from(MENU_PADDING) - f32::from(MENU_RADIUS);
-        assert!(menu.abs() < 1.0, "menu rows are {menu} off concentric");
-        let card = f32::from(ROW_RADIUS) + f32::from(CARD_ROW_INSET) - f32::from(CARD_RADIUS);
-        assert!(card.abs() < 0.5, "card rows are {card} off concentric");
+    fn a_row_sits_concentric_inside_whatever_holds_it() {
+        assert_eq!(MENU_ROW_RADIUS + MENU_PADDING, MENU_RADIUS);
+        assert_eq!(ROW_RADIUS + CARD_ROW_INSET, CARD_RADIUS);
     }
 
     #[test]
@@ -729,5 +956,30 @@ mod tests {
             Color::from(Rgb::new(0xff, 0x00, 0x00)),
             Color::rgb(0xff0000)
         );
+    }
+
+    #[test]
+    fn the_window_opens_large_but_inside_the_display() {
+        let open = gpui::size(WINDOW_OPEN_WIDTH, WINDOW_OPEN_HEIGHT);
+        assert_eq!(opening_size(None), open, "no display reported");
+        assert_eq!(opening_size(Some(gpui::size(px(2560.0), px(1440.0)))), open);
+        // A 1366 by 768 laptop keeps a margin round the window.
+        let laptop = opening_size(Some(gpui::size(px(1366.0), px(768.0))));
+        assert!(laptop.width <= px(1366.0) * 0.9 && laptop.width > WINDOW_WIDTH);
+        assert!(laptop.height <= px(768.0) * 0.9 && laptop.height > WINDOW_HEIGHT);
+        // Never under the designed size while the display holds it.
+        let small = opening_size(Some(gpui::size(px(1000.0), px(700.0))));
+        assert_eq!(small, gpui::size(WINDOW_WIDTH, WINDOW_HEIGHT));
+        assert!(WINDOW_OPEN_WIDTH > WINDOW_WIDTH && WINDOW_OPEN_HEIGHT > WINDOW_HEIGHT);
+    }
+
+    #[test]
+    fn the_panel_starts_on_the_ramp_the_window_wears() {
+        use kori_core::display::{DEFAULT_BAND_DEEP, DEFAULT_BAND_ICE};
+        let as_color = |rgb: kori_core::lighting::Rgb| {
+            Color::rgb(u32::from_str_radix(&rgb.to_hex(), 16).unwrap())
+        };
+        assert_eq!(as_color(DEFAULT_BAND_DEEP), color::GAUGE[0]);
+        assert_eq!(as_color(DEFAULT_BAND_ICE), color::ACCENT);
     }
 }

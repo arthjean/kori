@@ -28,6 +28,7 @@ mod radial;
 mod series;
 
 pub use radial::RadialGauge;
+pub(crate) use radial::ramp;
 pub use series::SeriesChart;
 
 /// One named, colored series, already reduced to the points a chart plots.
