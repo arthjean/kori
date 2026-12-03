@@ -362,22 +362,34 @@ pub struct DisplayPreset {
     pub image: Option<PathBuf>,
 }
 
+/// The deep blue the panel's default bands start from, and the ice they climb
+/// to: the two ends of the ramp the window draws its own name and dials in, so
+/// the glass and the window wear one palette. The app holds the ramp itself in
+/// its theme and a test there keeps these two equal to it.
+pub const DEFAULT_BAND_DEEP: Rgb = Rgb::new(0x1A, 0x6F, 0xF6);
+pub const DEFAULT_BAND_ICE: Rgb = Rgb::new(0xA0, 0xD0, 0xF0);
+
 impl DisplayPreset {
     /// The preset a panel starts on: the dual infographic.
+    ///
+    /// Two readings in the two ends of the product's blue ramp, deep for the
+    /// first and ice for the second, so a pair stays told apart by lightness
+    /// alone. A single reading shades its ring from the deep end to the ice,
+    /// as the window's dials climb.
     pub fn default_infographic() -> Self {
         Self {
             mode: DisplayMode::DualInfographic,
             readings: [
                 ReadingSlot {
                     metric: LcdMetric::CpuTemperature,
-                    reading: Rgb::new(0x6B, 0x00, 0xDE),
-                    reading_end: Some(Rgb::new(0xD6, 0x00, 0xBF)),
+                    reading: DEFAULT_BAND_DEEP,
+                    reading_end: Some(DEFAULT_BAND_ICE),
                     text: Rgb::new(0xFF, 0xFF, 0xFF),
                 },
                 ReadingSlot {
                     metric: LcdMetric::GpuTemperature,
-                    reading: Rgb::new(0xD6, 0x00, 0xBF),
-                    reading_end: Some(Rgb::new(0x6B, 0x00, 0xDE)),
+                    reading: DEFAULT_BAND_ICE,
+                    reading_end: Some(DEFAULT_BAND_DEEP),
                     text: Rgb::new(0xFF, 0xFF, 0xFF),
                 },
             ],

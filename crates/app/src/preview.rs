@@ -219,28 +219,21 @@ mod tests {
     }
 
     #[test]
-    fn the_default_preset_is_the_reference_palette_and_its_violet_is_dim() {
-        // The default is the palette of the reference screens, chosen so the
-        // panel looks like the thing it is imitating. One of its colors does
-        // not clear this project's own bar: the violet band reads 2.68:1
-        // against black, under the 3:1 a non-text element takes.
-        //
-        // Pinned rather than hidden. The screen no longer prints a readability
-        // warning, so this test is the whole guard: it is what would catch the
-        // value drifting further or a second element joining it.
+    fn the_default_preset_clears_every_bar_it_is_held_to() {
+        // The default used to be the reference screens' violet, whose first
+        // band read 2.68:1 against black, under the 3:1 a non-text element
+        // takes, and this test pinned that shortfall. The blue ramp the
+        // default wears now clears it, so the test asks for nothing under any
+        // bar at all.
         let preset = DisplayPreset::default_infographic();
-        let (label, ratio, minimum) =
-            worst_contrast(&preset).expect("the reference violet is under the bar");
-        assert_eq!(label, "Band 1");
-        assert_eq!(minimum, MIN_LARGE_ELEMENT_CONTRAST);
-        assert!(
-            (2.6..2.8).contains(&ratio),
-            "the reference violet measures {ratio:.2}:1, not the 2.68:1 recorded"
-        );
-        // Everything else clears its own threshold, including the same violet
-        // as the second slot's fade and the white the values are set in.
+        assert_eq!(worst_contrast(&preset), None);
         let background = Color::from(preset.background);
         for (name, color, floor) in [
+            (
+                "Band 1",
+                preset.readings[0].reading,
+                MIN_LARGE_ELEMENT_CONTRAST,
+            ),
             (
                 "Band 2",
                 preset.readings[1].reading,
