@@ -97,6 +97,40 @@ pub fn in_ring(frame: &Framebuffer) -> impl Iterator<Item = (u32, Rgb)> + '_ {
         .map(|(x, _, _, pixel)| (x, pixel))
 }
 
+/// Whether the pixel at `x`, `y` lies on the band `mode` draws its reading on.
+///
+/// The paired layout's bands run round the rim, so anything past their inner
+/// edge is on one. The single layout's band is an open ring in the middle of
+/// the glass with the reading set across its opening, so its own sweep, round
+/// caps included, is what separates it from the text beside it.
+pub fn on_band(frame: &Framebuffer, mode: DisplayMode, x: u32, y: u32) -> bool {
+    let radius = frame.width().min(frame.height()) as f32 / 2.0;
+    let (dx, dy) = (
+        x as f32 + 0.5 - frame.width() as f32 / 2.0,
+        y as f32 + 0.5 - frame.height() as f32 / 2.0,
+    );
+    let distance = (dx * dx + dy * dy).sqrt();
+    if mode != DisplayMode::SingleReading {
+        return distance > radius * layout::TRACK_INNER;
+    }
+    let band = crate::dial::Band::OPEN;
+    let (inner, outer) = (radius * band.inner - 1.0, radius * band.outer + 1.0);
+    if distance < inner || distance > outer {
+        return false;
+    }
+    let cap = (outer - inner) / 2.0 / (std::f32::consts::TAU * (inner + outer) / 2.0);
+    let turn = (dx.atan2(-dy) / std::f32::consts::TAU).rem_euclid(1.0);
+    let offset = (turn - band.start).rem_euclid(1.0);
+    offset <= band.sweep + cap || offset >= 1.0 - cap
+}
+
+/// Every pixel of the frame on the band `mode` draws, with its column.
+pub fn in_band(frame: &Framebuffer, mode: DisplayMode) -> impl Iterator<Item = (u32, Rgb)> + '_ {
+    scan(frame)
+        .filter(move |(x, y, _, _)| on_band(frame, mode, *x, *y))
+        .map(|(x, _, _, pixel)| (x, pixel))
+}
+
 /// How many pixels differ from the preset's background.
 pub fn drawn(frame: &Framebuffer, background: Rgb) -> usize {
     scan(frame)

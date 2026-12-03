@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Arthur Jean
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The two layouts that draw readings: a pair of columns, or one metric given
-//! the whole ring.
+//! The two layouts that draw readings: a pair of columns, or one metric set
+//! beside an open ring.
 //!
 //! Both are built from the same three elements, a band, a value and a caption,
 //! so a change to how a reading is set reaches both layouts at once. The pair
@@ -39,10 +39,22 @@ pub(crate) mod layout {
     pub const SIDE_START_TURN: f32 = 0.610;
     pub const SIDE_SWEEP_TURNS: f32 = 0.280;
 
-    /// The single reading's band: the whole dial, filling clockwise from the
-    /// top, which is where a gauge with nothing beside it starts.
-    pub const SINGLE_START_TURN: f32 = 0.0;
-    pub const SINGLE_SWEEP_TURNS: f32 = 1.0;
+    /// The single reading's band: an open ring at three fifths of the panel's
+    /// radius,
+    /// concentric with it, running clockwise from eleven o'clock round to
+    /// seven and leaving the left of the dial open.
+    ///
+    /// The reading is set across that opening, left aligned, so the number
+    /// and the arc measuring it read as one mark rather than a number inside
+    /// a frame. Short of the rim on purpose: the black around it is what makes
+    /// the glass read as a display and not as a gauge face. It was first drawn
+    /// at half the radius, which read as too small across a desk; the whole
+    /// composition was scaled up a quarter from there.
+    pub const SINGLE_TRACK_OUTER: f32 = 0.630;
+    pub const SINGLE_TRACK_INNER: f32 = 0.530;
+    pub const SINGLE_TRACK_UNAVAILABLE_INNER: f32 = 0.570;
+    pub const SINGLE_START_TURN: f32 = 0.930;
+    pub const SINGLE_SWEEP_TURNS: f32 = 0.640;
 
     /// The two-reading layout: a column per reading, side by side, each with
     /// its caption under it and its band outside it.
@@ -78,18 +90,20 @@ pub(crate) mod layout {
     pub const DIVIDER_WIDTH: f32 = 0.008;
     pub const DIVIDER_REST: f32 = 0.300;
 
-    /// The one-reading layout: the value and its metric, centered in the ring.
-    pub const SINGLE_VALUE_BASELINE: f32 = 0.575;
-    /// The largest the value is ever set, before the fit may shrink it.
-    pub const SINGLE_VALUE_HEIGHT: f32 = 0.260;
-    /// Widest a line may be before it would meet the ring.
+    /// The one-reading layout: the value over its metric, both starting on
+    /// one left edge that sits in the band's opening, and the block of the two
+    /// centered on the panel's height.
     ///
-    /// Held inside the ring's own opening rather than against it: the value is
-    /// the tallest line on the glass, so its corners come closest to the band
-    /// even where its middle would clear it.
-    pub const SINGLE_VALUE_WIDTH: f32 = 0.750;
-    pub const SINGLE_CAPTION_TOP: f32 = 0.628;
-    pub const SINGLE_CAPTION_HEIGHT: f32 = 0.062;
+    /// The edge is how far left of the middle both lines begin.
+    pub const SINGLE_TEXT_LEFT: f32 = 0.3125;
+    pub const SINGLE_VALUE_BASELINE: f32 = 0.5405;
+    /// The largest the value is ever set, before the fit may shrink it.
+    pub const SINGLE_VALUE_HEIGHT: f32 = 0.169;
+    /// Widest the value and its unit may run from the left edge before the
+    /// unit would meet the inside of the band.
+    pub const SINGLE_VALUE_WIDTH: f32 = 0.500;
+    pub const SINGLE_CAPTION_TOP: f32 = 0.5655;
+    pub const SINGLE_CAPTION_HEIGHT: f32 = 0.0625;
 
     /// How the unit is set against the value it belongs to.
     ///
@@ -199,7 +213,7 @@ pub(crate) fn infographic(
             canvas,
             sample,
             slot.text,
-            column,
+            Anchor::Center(column),
             frame.top(layout::VALUE_BASELINE),
             value_height,
         );
@@ -207,7 +221,7 @@ pub(crate) fn infographic(
             canvas,
             sample,
             slot,
-            column,
+            Anchor::Center(column),
             frame.top(layout::CAPTION_TOP),
             frame.length(layout::CAPTION_HEIGHT),
         );
@@ -237,19 +251,20 @@ pub(crate) fn infographic(
 
 /// Draw one metric as the panel's whole subject.
 ///
-/// Two centered lines inside a full ring: the value at the largest size the
-/// ring's opening allows, and the metric under it.
+/// An open ring round the middle of the glass, and two left-aligned lines set
+/// across its opening: the value with its unit raised beside it, and the
+/// metric under it.
 pub(crate) fn single(canvas: &mut Canvas, preset: &DisplayPreset, sample: &MetricSample) {
     let frame = Frame::of(canvas.width() as f32, canvas.height() as f32);
-    let center_x = frame.column(0.0);
+    let left = frame.column(-layout::SINGLE_TEXT_LEFT);
     let slot = &preset.readings[0];
 
-    gauge(canvas, preset, slot, sample, Band::WHOLE);
+    gauge(canvas, preset, slot, sample, Band::OPEN);
     reading(
         canvas,
         sample,
         slot.text,
-        center_x,
+        Anchor::Left(left),
         frame.top(layout::SINGLE_VALUE_BASELINE),
         single_value_height(sample.metric, frame),
     );
@@ -257,10 +272,17 @@ pub(crate) fn single(canvas: &mut Canvas, preset: &DisplayPreset, sample: &Metri
         canvas,
         sample,
         slot,
-        center_x,
+        Anchor::Left(left),
         frame.top(layout::SINGLE_CAPTION_TOP),
         frame.length(layout::SINGLE_CAPTION_HEIGHT),
     );
+}
+
+/// Where a line is placed across: centered on a column, or starting at an edge.
+#[derive(Debug, Clone, Copy)]
+enum Anchor {
+    Center(f32),
+    Left(f32),
 }
 
 /// How tall the single layout sets its value.
@@ -272,13 +294,11 @@ pub(crate) fn single(canvas: &mut Canvas, preset: &DisplayPreset, sample: &Metri
 /// percent being set slightly smaller than one in degrees, because the percent
 /// sign is the wider mark.
 fn single_value_height(metric: LcdMetric, frame: Frame) -> f32 {
-    // Half the room, because the reading is centered and it is the right half
-    // that has to hold both the digits and the unit.
-    fitted(
-        metric,
-        frame.length(layout::SINGLE_VALUE_HEIGHT),
-        frame.length(layout::SINGLE_VALUE_WIDTH) / 2.0,
-    )
+    // The whole reading, digits and unit, runs right from the left edge.
+    let reach = reading_width(metric);
+    frame
+        .length(layout::SINGLE_VALUE_HEIGHT)
+        .min(frame.length(layout::SINGLE_VALUE_WIDTH) / reach.max(f32::EPSILON))
 }
 
 /// How tall the paired layout sets both of its values.
@@ -315,15 +335,25 @@ fn fitted(metric: LcdMetric, largest: f32, room: f32) -> f32 {
 /// claims half its own width on each side, and the unit claims the rest on the
 /// right alone.
 fn reading_reach(metric: LcdMetric) -> f32 {
-    // The widest a reading gets, since every metric is scaled to its own full
-    // scale and the digits are tabular.
+    reading_width(metric) - widest_digits(metric) / 2.0
+}
+
+/// How wide `metric`'s widest reading is, digits and unit, per unit of cap
+/// height.
+fn reading_width(metric: LcdMetric) -> f32 {
+    widest_digits(metric) + layout::UNIT_GAP + text::width(metric.unit(), unit_scale(metric))
+}
+
+/// How wide `metric`'s widest digits are, per unit of cap height.
+///
+/// The widest a reading gets, since every metric is scaled to its own full
+/// scale and the digits are tabular.
+fn widest_digits(metric: LcdMetric) -> f32 {
     let widest = MetricSample {
         metric,
         value: Some(metric.full_scale()),
     };
-    text::width(&widest.text(), 1.0) / 2.0
-        + layout::UNIT_GAP
-        + text::width(metric.unit(), unit_scale(metric))
+    text::width(&widest.text(), 1.0)
 }
 
 /// How large `metric`'s unit is set, as a fraction of the value's cap height.
@@ -338,22 +368,30 @@ fn unit_scale(metric: LcdMetric) -> f32 {
 
 /// Where one band sits on the dial: geometry only, no color.
 #[derive(Debug, Clone, Copy)]
-struct Band {
+pub(crate) struct Band {
     /// Turn the sweep begins at, clockwise from twelve o'clock.
-    start: f32,
-    sweep: f32,
+    pub(crate) start: f32,
+    pub(crate) sweep: f32,
     /// Fill from the end of the sweep rather than its start, which is what
     /// makes the right-hand gauge of a pair climb toward twelve o'clock like
     /// its neighbor instead of descending from it.
     mirrored: bool,
+    /// Its edges, and the inner edge of the thinner band an unavailable
+    /// reading falls back to, as fractions of the panel's radius.
+    pub(crate) inner: f32,
+    pub(crate) outer: f32,
+    unavailable_inner: f32,
 }
 
 impl Band {
-    /// The whole dial, for the layout with nothing beside it.
-    const WHOLE: Self = Self {
+    /// The open ring the single reading is set beside.
+    pub(crate) const OPEN: Self = Self {
         start: layout::SINGLE_START_TURN,
         sweep: layout::SINGLE_SWEEP_TURNS,
         mirrored: false,
+        inner: layout::SINGLE_TRACK_INNER,
+        outer: layout::SINGLE_TRACK_OUTER,
+        unavailable_inner: layout::SINGLE_TRACK_UNAVAILABLE_INNER,
     };
 
     /// One of the two bands that flank a column, mirrored about the vertical.
@@ -372,6 +410,9 @@ impl Band {
             start,
             sweep: layout::SIDE_SWEEP_TURNS,
             mirrored,
+            inner: layout::TRACK_INNER,
+            outer: layout::TRACK_OUTER,
+            unavailable_inner: layout::TRACK_UNAVAILABLE_INNER,
         }
     }
 }
@@ -403,8 +444,8 @@ fn gauge(
         canvas.fill_arc(
             Arc {
                 center,
-                inner: radius * layout::TRACK_UNAVAILABLE_INNER,
-                outer: radius * layout::TRACK_OUTER,
+                inner: radius * band.unavailable_inner,
+                outer: radius * band.outer,
                 start_turns: band.start,
                 sweep_turns: band.sweep,
                 round_caps: true,
@@ -417,8 +458,8 @@ fn gauge(
     canvas.fill_arc(
         Arc {
             center,
-            inner: radius * layout::TRACK_INNER,
-            outer: radius * layout::TRACK_OUTER,
+            inner: radius * band.inner,
+            outer: radius * band.outer,
             start_turns: band.start,
             sweep_turns: band.sweep,
             round_caps: true,
@@ -446,8 +487,8 @@ fn gauge(
     canvas.fill_arc_gradient(
         Arc {
             center,
-            inner: radius * layout::TRACK_INNER,
-            outer: radius * layout::TRACK_OUTER,
+            inner: radius * band.inner,
+            outer: radius * band.outer,
             start_turns: fill_start,
             sweep_turns: filled,
             round_caps: true,
@@ -460,10 +501,10 @@ fn gauge(
     );
 }
 
-/// A reading centered on `center_x` and sitting on `baseline`, with its unit
-/// hung off the right.
+/// A reading placed by `anchor` and sitting on `baseline`, with its unit hung
+/// off the right.
 ///
-/// The digits alone decide the centering. The unit is set smaller and aligned
+/// The digits alone decide the centering, when it is centered. The unit is set smaller and aligned
 /// on the cap line, so it reads as a mark on the number rather than as a
 /// character of it, and a metric in percent does not push its value off center.
 /// An unavailable reading carries no unit: the dashes say there is no value,
@@ -472,14 +513,17 @@ fn reading(
     canvas: &mut Canvas,
     sample: &MetricSample,
     color: Rgb,
-    center_x: f32,
+    anchor: Anchor,
     baseline: f32,
     cap_height: f32,
 ) {
     let top = baseline - cap_height;
     let value = sample.text();
     let value_width = text::width(&value, cap_height);
-    let left = center_x - value_width / 2.0;
+    let left = match anchor {
+        Anchor::Center(center_x) => center_x - value_width / 2.0,
+        Anchor::Left(left) => left,
+    };
     text::draw(canvas, &value, left, top, cap_height, color);
     if sample.value.is_none() {
         return;
@@ -510,27 +554,26 @@ fn caption(
     canvas: &mut Canvas,
     sample: &MetricSample,
     slot: &ReadingSlot,
-    center_x: f32,
+    anchor: Anchor,
     top: f32,
     cap_height: f32,
 ) {
-    text::draw_centered(
-        canvas,
-        sample.metric.caption(),
-        center_x,
-        top,
-        cap_height,
-        // The slot decides it here and nowhere else. Passed in, the two layouts
-        // could drift apart again without either one looking wrong on its own,
-        // which is how they came to differ in the first place.
-        slot.text,
-    );
+    let name = sample.metric.caption();
+    // The slot decides the color here and nowhere else. Passed in, the two
+    // layouts could drift apart again without either one looking wrong on its
+    // own, which is how they came to differ in the first place.
+    match anchor {
+        Anchor::Center(center_x) => {
+            text::draw_centered(canvas, name, center_x, top, cap_height, slot.text);
+        }
+        Anchor::Left(left) => text::draw(canvas, name, left, top, cap_height, slot.text),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixtures::{RADIUS, SIDE, in_ring, panel, samples, scan};
+    use crate::fixtures::{RADIUS, SIDE, in_band, in_ring, on_band, panel, samples, scan};
     use crate::{Framebuffer, render};
     use kori_core::display::{DisplayMode, DisplayPreset};
 
@@ -544,7 +587,7 @@ mod tests {
             .background
             .mixed(preset.readings[slot].reading, layout::TRACK_REST);
         let level = |color: Rgb| u32::from(color.r) + u32::from(color.g) + u32::from(color.b);
-        in_ring(frame)
+        in_band(frame, preset.mode)
             .filter(|(_, pixel)| level(*pixel) > level(rest) + 8)
             .count()
     }
@@ -572,8 +615,8 @@ mod tests {
         // shaded through a color nobody picked would make the two disagree, and
         // the operator would have no way to name what they are seeing.
         //
-        // Measured on the single layout, where one band owns the whole ring:
-        // every pixel there has to lie inside the envelope of the background
+        // Measured on the single layout, whose band is the only one shaded:
+        // every pixel on it has to lie inside the envelope of the background
         // and the slot's two colors, because the resting track is a mix of
         // them and both the shade and the antialiasing only interpolate.
         let mut preset = DisplayPreset::default_infographic();
@@ -583,7 +626,7 @@ mod tests {
             let frame = render(&preset, &samples(Some(value), None), &panel()).unwrap();
             for named in [slot.reading, slot.band_end()] {
                 assert!(
-                    in_ring(&frame).any(|(_, pixel)| pixel == named),
+                    in_band(&frame, DisplayMode::SingleReading).any(|(_, pixel)| pixel == named),
                     "the band at {value} never shows {named:?}"
                 );
             }
@@ -597,7 +640,7 @@ mod tests {
                 let high = ends.iter().copied().max().unwrap_or(255);
                 channel(pixel) >= low.saturating_sub(2) && channel(pixel) <= high.saturating_add(2)
             };
-            let unexpected = in_ring(&frame)
+            let unexpected = in_band(&frame, DisplayMode::SingleReading)
                 .filter(|(_, pixel)| {
                     !(inside(|color| color.r, *pixel)
                         && inside(|color| color.g, *pixel)
@@ -642,9 +685,14 @@ mod tests {
         preset.readings[0].reading = Rgb::new(0x00, 0x00, 0xff);
         preset.readings[0].reading_end = Some(Rgb::new(0xff, 0x00, 0x00));
 
-        // The middle of the band at twelve o'clock, where a full ring starts
-        // and where the dot of an empty gauge sits.
-        let row = (RADIUS - RADIUS * (layout::TRACK_INNER + layout::TRACK_OUTER) / 2.0) as u32;
+        // The middle of the band where it starts, at eleven o'clock, which is
+        // where the dot of an empty gauge sits.
+        let middle = RADIUS * (layout::SINGLE_TRACK_INNER + layout::SINGLE_TRACK_OUTER) / 2.0;
+        let start = layout::SINGLE_START_TURN * std::f32::consts::TAU;
+        let (column, row) = (
+            (RADIUS + middle * start.sin()) as u32,
+            (RADIUS - middle * start.cos()) as u32,
+        );
         let dot = |value: f32| {
             let frame = render(
                 &preset,
@@ -658,7 +706,7 @@ mod tests {
                 &panel(),
             )
             .unwrap();
-            crate::fixtures::at(&frame, SIDE / 2, row)
+            crate::fixtures::at(&frame, column, row)
         };
 
         // Zero, and every reading too small to hold the two caps apart.
@@ -672,7 +720,8 @@ mod tests {
         // And the head is still reached where the band actually ends.
         let full = render(&preset, &samples(Some(100.0), None), &panel()).unwrap();
         assert!(
-            in_ring(&full).any(|(_, pixel)| pixel == preset.readings[0].band_end()),
+            in_band(&full, DisplayMode::SingleReading)
+                .any(|(_, pixel)| pixel == preset.readings[0].band_end()),
             "a full gauge never reaches the color its head names"
         );
     }
@@ -715,17 +764,23 @@ mod tests {
             // Inside the ring by a two pixel margin, because `scan` measures
             // from a pixel's corner and the band is drawn from its center.
             let rows = ((SIDE as f32 * top) as u32)..((SIDE as f32 * (top + height)) as u32 + 1);
+            // The single layout's band crosses these rows on the right, so
+            // it is its own sweep that is left out there.
             let inside = RADIUS * layout::TRACK_INNER - 2.0;
+            let clear = |x: u32, y: u32, distance: f32| match mode {
+                DisplayMode::SingleReading => !on_band(&frame, mode, x, y),
+                _ => distance < inside,
+            };
             for slot in 0..slots {
                 assert!(
-                    scan(&frame).any(|(_, y, distance, pixel)| rows.contains(&y)
-                        && distance < inside
+                    scan(&frame).any(|(x, y, distance, pixel)| rows.contains(&y)
+                        && clear(x, y, distance)
                         && pixel == preset.readings[slot].text),
                     "{mode:?} drew no caption in slot {slot}'s text color"
                 );
                 assert!(
-                    !scan(&frame).any(|(_, y, distance, pixel)| rows.contains(&y)
-                        && distance < inside
+                    !scan(&frame).any(|(x, y, distance, pixel)| rows.contains(&y)
+                        && clear(x, y, distance)
                         && pixel == preset.readings[slot].reading),
                     "{mode:?} set slot {slot}'s caption in the band's color"
                 );
@@ -931,7 +986,7 @@ mod tests {
     }
 
     #[test]
-    fn the_single_layout_shows_one_reading_and_gives_it_the_whole_dial() {
+    fn the_single_layout_shows_one_reading_across_the_opening_of_its_band() {
         let mut preset = DisplayPreset::default_infographic();
         preset.mode = DisplayMode::SingleReading;
         preset.readings[1].reading = Rgb::new(0x00, 0x00, 0xff);
@@ -947,20 +1002,75 @@ mod tests {
             );
         }
 
-        // And the one it does draw is larger than the same value would be with
-        // two on the glass, which is the point of the mode.
-        let ink = |frame: &Framebuffer| {
-            scan(frame)
-                .filter(|(_, _, _, pixel)| *pixel == preset.readings[0].text)
-                .count()
+        // The value and the caption start on one left edge, and that edge
+        // lies in the band's opening, left of anything the band draws.
+        let left_of = |rows: std::ops::Range<f32>| {
+            scan(&frame)
+                .filter(|(_, y, _, pixel)| {
+                    rows.contains(&(*y as f32)) && *pixel == preset.readings[0].text
+                })
+                .map(|(x, _, _, _)| x)
+                .min()
+                .unwrap_or(SIDE)
         };
-        let mut dual = preset.clone();
-        dual.mode = DisplayMode::DualInfographic;
-        let paired = render(&dual, &samples(Some(50.0), Some(50.0)), &panel()).unwrap();
-        assert!(
-            ink(&frame) > ink(&paired),
-            "the single reading is not drawn larger than the paired one"
+        let side = SIDE as f32;
+        let value = left_of(
+            side * (layout::SINGLE_VALUE_BASELINE - layout::SINGLE_VALUE_HEIGHT)
+                ..side * layout::SINGLE_VALUE_BASELINE,
         );
+        let caption = left_of(
+            side * layout::SINGLE_CAPTION_TOP
+                ..side * (layout::SINGLE_CAPTION_TOP + layout::SINGLE_CAPTION_HEIGHT),
+        );
+        let edge = side * (0.5 - layout::SINGLE_TEXT_LEFT);
+        for (line, column) in [("value", value), ("caption", caption)] {
+            assert!(
+                (column as f32 - edge).abs() <= 3.0,
+                "the {line} starts at column {column}, not on the edge at {edge}"
+            );
+        }
+        let band_left = in_band(&frame, DisplayMode::SingleReading)
+            .map(|(x, _)| x)
+            .min()
+            .unwrap_or(0);
+        assert!(
+            value < band_left,
+            "the reading starts at {value}, right of the band's left reach at {band_left}"
+        );
+    }
+
+    #[test]
+    fn the_single_reading_never_runs_into_its_band() {
+        // The widest reading every metric can produce, and the dashes of a
+        // missing one, all stay off the band's own pixels.
+        for metric in LcdMetric::ALL {
+            for value in [Some(metric.full_scale()), None] {
+                let mut preset = DisplayPreset::default_infographic();
+                preset.mode = DisplayMode::SingleReading;
+                preset.background = Rgb::BLACK;
+                preset.readings[0].metric = metric;
+                preset.readings[0].text = Rgb::new(0x00, 0xff, 0x00);
+                let frame = render(
+                    &preset,
+                    &[
+                        MetricSample { metric, value },
+                        MetricSample::unavailable(LcdMetric::GpuTemperature),
+                    ],
+                    &panel(),
+                )
+                .unwrap();
+                let touching = scan(&frame)
+                    .filter(|(x, y, _, pixel)| {
+                        *pixel == preset.readings[0].text
+                            && on_band(&frame, DisplayMode::SingleReading, *x, *y)
+                    })
+                    .count();
+                assert_eq!(
+                    touching, 0,
+                    "{metric:?} at {value:?} drew {touching} text pixels on the band"
+                );
+            }
+        }
     }
 
     #[test]
@@ -1027,12 +1137,14 @@ mod tests {
         let mut preset = DisplayPreset::default_infographic();
         preset.background = Rgb::BLACK;
 
-        let empty_between = |frame: &Framebuffer, rows: std::ops::Range<u32>| {
+        let empty_between = |frame: &Framebuffer, mode: DisplayMode, rows: std::ops::Range<u32>| {
             let inked = scan(frame)
-                .filter(|(_, y, distance, pixel)| {
-                    // Inside the ring, so the band itself is not counted.
+                .filter(|(x, y, distance, pixel)| {
+                    // Inside the ring and off the band, so the band itself is
+                    // not counted.
                     rows.contains(y)
                         && *distance < RADIUS * layout::TRACK_INNER - 2.0
+                        && !on_band(frame, mode, *x, *y)
                         && *pixel != Rgb::BLACK
                 })
                 .count();
@@ -1044,6 +1156,7 @@ mod tests {
         // Above the value, where the single layout put the name.
         empty_between(
             &single,
+            DisplayMode::SingleReading,
             24..(SIDE as f32 * (layout::SINGLE_VALUE_BASELINE - layout::SINGLE_VALUE_HEIGHT))
                 as u32
                 - 2,
@@ -1054,6 +1167,7 @@ mod tests {
         // Above the pair of readings, where the paired layout put it.
         empty_between(
             &paired,
+            DisplayMode::DualInfographic,
             24..(SIDE as f32 * (layout::VALUE_BASELINE - layout::VALUE_HEIGHT)) as u32 - 2,
         );
     }
@@ -1145,7 +1259,7 @@ mod tests {
             .max()
             .unwrap_or(0);
         assert!(
-            (furthest as f32) <= SIDE as f32 / 2.0 + dashes / 2.0 + 1.0,
+            (furthest as f32) <= SIDE as f32 * (0.5 - layout::SINGLE_TEXT_LEFT) + dashes + 1.0,
             "something was drawn right of the dashes, at column {furthest}"
         );
     }
