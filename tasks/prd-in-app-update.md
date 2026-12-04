@@ -10,6 +10,7 @@
 | 1.2 | 2026-12-04 | Arthur Jean | Rubric recheck: state transition table, measured values compiled in and pinned by tests, atomic criteria |
 | 1.3 | 2026-12-04 | Arthur Jean | EP-001 implemented: proven criteria ticked; EP-001 DoD aligned with US-002 on a replayed release; `config` output stated as a JSON event; the lock criterion extended to `check`; `ring` deprecation, debug-only test keys and exit codes recorded |
 | 1.4 | 2026-12-04 | Arthur Jean | The run lock is declared per command by an exhaustive `match` and taken by the dispatcher, so the US-003 criterion covers every locking command, present and future; the publication becomes draft, verify what GitHub serves, then publish, so a rehearsal proves the US-004 publish criterion and every tag ends with a real-feed `check` |
+| 1.5 | 2026-12-04 | Arthur Jean | EP-001 certified by review: `check` compares versions by SemVer precedence (a signed `1.2.3+build` was offered to 1.2.3 as an update); three findings left open as decisions under Open Questions |
 
 ## Problem Statement
 
@@ -292,6 +293,7 @@ The window's state is derived only from these events (US-015). Every event line 
 - [x] Given a correctly signed version above the running one, when checked, then the event is `available` with that version.
   - *`route` is not emitted yet: it comes from install-method detection, US-007. Adding it is additive under schema 1.*
 - [x] Given a signed version at or below the running one, when checked, then the event is `up_to_date`.
+  - *Compared by SemVer precedence (`main.rs::is_newer`), which ignores build metadata; semver's `Ord` does not, and the review of 1.5 found `1.2.3+rebuild` offered to 1.2.3 before the fix.*
 - [x] Given `KORI_UPDATE_FEED_URL=http://127.0.0.1:<port>`, when checked, then requests go to that base.
 - [x] Given `KORI_UPDATE_FEED_URL` set to a non-loopback URL, when checked, then the variable is ignored and stderr carries a warning naming it.
 - [x] Given a test that walks `cargo metadata` from `kori-update`, when it runs, then neither `webpki-roots` nor `aws-lc-rs` is among the resolved dependencies.
@@ -675,6 +677,9 @@ The window shows the update state in one button beside the Settings gear, drives
 - **Debian and Ubuntu (A4).** Whether aptcc's `InstallFiles` accepts a local unsigned `.deb` is unverified. If it does not, those installs fall back to the copied command. Settling it needs a Debian or Ubuntu desktop session; no story waits on it.
 - **PackageKit's next interface.** `main` replaces paths with file descriptors under `org.freedesktop.packagekit1`. Once a distribution ships it, a follow-up story adds descriptor passing; US-014 reports `manual` until then.
 - **Key custody.** Where the minisign secret key and its passphrase are backed up is the operator's decision, outside this repository. A leaked key lets an attacker sign a release until a rotation through `kori-release-next.pub` ships. No story can validate custody, so it is recorded here rather than as an assumption.
+- **Signing isolation (EP-001 review).** The `build` job compiles the whole dependency graph and then receives `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD` in the same job, which also holds `id-token: write`. A compromised build script could leave a process that reads the key from the signing step. Moving signing and attestation into a job that only downloads the artifact, rechecks its digests and signs closes that; it needs a rehearsal with the secrets to prove.
+- **One release per check (EP-001 review).** `check` resolves `releases/latest/download/` twice, once per file. A publication landing between the two requests pairs the signature of N with the manifest of N+1 and reports `refused: bad_signature` on a healthy release. Fetching `SHA256SUMS` from the tag path the signature's redirect named would close it, but changes US-002's request criterion.
+- **Prerelease tags (EP-001 review).** `release.yml` accepts a `1.3.0-rc.1` tag and publishes it without `--prerelease`, so it would become `latest` and every stable install would be offered it. Passing `--prerelease` for a version holding `-` keeps prereleases out of the feed.
 
 ## Files NOT to Modify
 
