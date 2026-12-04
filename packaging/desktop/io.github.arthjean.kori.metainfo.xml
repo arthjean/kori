@@ -57,15 +57,19 @@
   <screenshots>
     <screenshot type="default">
       <caption>System and cooling state at a glance</caption>
-      <image type="source" width="1359" height="969">https://raw.githubusercontent.com/arthjean/kori/main/docs/screenshots/monitoring.png</image>
+      <image type="source" width="920" height="640">https://raw.githubusercontent.com/arthjean/kori/main/docs/screenshots/monitoring.png</image>
     </screenshot>
     <screenshot>
-      <caption>Pump, fan and the onboard liquid-temperature curve</caption>
-      <image type="source" width="1359" height="969">https://raw.githubusercontent.com/arthjean/kori/main/docs/screenshots/cooling.png</image>
+      <caption>Pump and fan speeds, and the liquid-temperature curve each one follows</caption>
+      <image type="source" width="920" height="640">https://raw.githubusercontent.com/arthjean/kori/main/docs/screenshots/cooling.png</image>
     </screenshot>
     <screenshot>
       <caption>The controller's channels, and the panel on the Kraken</caption>
-      <image type="source" width="1359" height="969">https://raw.githubusercontent.com/arthjean/kori/main/docs/screenshots/lighting.png</image>
+      <image type="source" width="920" height="640">https://raw.githubusercontent.com/arthjean/kori/main/docs/screenshots/lighting.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The background service the window reads from and writes through</caption>
+      <image type="source" width="920" height="640">https://raw.githubusercontent.com/arthjean/kori/main/docs/screenshots/settings.png</image>
     </screenshot>
   </screenshots>
 

@@ -413,10 +413,8 @@ jobs:
 
               sudo dnf install ./kori-${VERSION}-1.x86_64.rpm
 
-          Arch: \`kori-bin\` on the AUR.
-
-          Anything else, including a machine where you would rather not install a
-          package at all:
+          Arch and anything else, including a machine where you would rather not
+          install a package at all:
 
               tar xf kori-${VERSION}-x86_64-linux.tar.gz
               cd kori-${VERSION}-x86_64-linux && ./install.sh
