@@ -22,7 +22,6 @@ use gpui::{
 
 use kori_core::RGB_CONTROLLER;
 use kori_core::capability::CapabilityId;
-use kori_core::ipc::ChannelState;
 use kori_core::lighting::{EffectDirection, EffectSpeed, LightingCommand, LightingEffect};
 
 use crate::assets::Icon;
@@ -52,20 +51,6 @@ use super::{block, screen};
 pub const RGB_CONTROLLER_NAME: &str = "RGB & Fan Controller";
 /// Degrees one arrow press moves the hue strip.
 const HUE_STEP: f32 = 10.0;
-
-/// What a channel's tile says is plugged into it.
-///
-/// What the controller answered for the identifier byte it returned, never a
-/// label this product chose. Nothing in that answer says what kind of thing is
-/// on the channel, so nothing here calls it one: a strip named "Fan 2" would be
-/// a fabricated fact sitting next to a control that writes to real hardware.
-pub fn channel_headline(state: &ChannelState) -> String {
-    match state.accessories.len() {
-        0 => "No accessory reported".to_string(),
-        1 => state.accessories[0].clone(),
-        count => format!("{count} accessories"),
-    }
-}
 
 /// How a channel's ring is lit: what its pending program shows, at its level.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -350,22 +335,7 @@ impl Shell {
             .gap(space::LG)
             .child(field(
                 "Channels",
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x(space::MD)
-                    .gap_y(space::SM)
-                    .min_w_0()
-                    .child(segmented("lighting-target", targets))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(text::LABEL_SM)
-                            .text_color(color::TEXT_MUTED.hsla())
-                            .child(self.plugged_in(channels)),
-                    ),
+                segmented("lighting-target", targets),
             ))
             .when(differ, |card| {
                 card.child(
@@ -387,37 +357,6 @@ impl Shell {
                     .iter()
                     .filter_map(|channel| self.change_notice(Domain::Lighting(*channel))),
             )
-    }
-
-    /// What is plugged into the channel the switch has chosen, as the
-    /// controller reported it.
-    ///
-    /// Beside the switch rather than in it: the segments name the channels,
-    /// and this is the one thing about them the switch cannot show.
-    fn plugged_in(&self, channels: &[u8]) -> String {
-        let reported = self.link.lighting_channels();
-        let headline = |channel: u8| {
-            reported
-                .iter()
-                .find(|state| state.channel == channel)
-                .map(channel_headline)
-        };
-        match self.rows.lighting_focus() {
-            Some(channel) => headline(channel).unwrap_or_default(),
-            None => {
-                let names: Vec<String> = channels.iter().filter_map(|c| headline(*c)).collect();
-                match names.first() {
-                    Some(first)
-                        if names.len() == channels.len()
-                            && names.len() > 1
-                            && names.iter().all(|name| name == first) =>
-                    {
-                        format!("{first} on all {} channels", names.len())
-                    }
-                    _ => format!("{} channels", channels.len()),
-                }
-            }
-        }
     }
 
     /// One segment of the channel switch: every channel at once, or one.
@@ -691,31 +630,6 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn channel_state(channel: u8, accessories: &[&str]) -> ChannelState {
-        ChannelState {
-            channel,
-            accessories: accessories.iter().map(|name| name.to_string()).collect(),
-            committed: None,
-            revision: kori_core::ipc::Revision::initial(),
-        }
-    }
-
-    /// The tile is subtitled by what the controller answered, never by a type
-    /// this product guessed. The controller returns an accessory identifier
-    /// and a name for it, and nothing in that answer says whether the thing is
-    /// a fan, a strip or anything else, so the line never claims one.
-    #[test]
-    fn a_channel_is_described_by_what_the_controller_answered() {
-        let one = channel_state(1, &["HUE 2 LED Strip 300 mm"]);
-        assert_eq!(channel_headline(&one), "HUE 2 LED Strip 300 mm");
-
-        let many = channel_state(2, &["AER RGB 2 120 mm", "AER RGB 2 140 mm"]);
-        assert_eq!(channel_headline(&many), "2 accessories");
-
-        let empty = channel_state(3, &[]);
-        assert_eq!(channel_headline(&empty), "No accessory reported");
-    }
 
     #[test]
     fn a_ring_is_dark_whenever_the_channel_shows_nothing() {
