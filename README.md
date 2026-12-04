@@ -9,7 +9,7 @@ Kori monitors and controls the NZXT hardware plugged into your Linux desktop: CP
 
 A control is driven only where the capability was validated on real hardware at a named firmware revision, and the interface shows you which. Everything else is read, never written.
 
-Everything runs locally: no account, no cloud, no telemetry, zero network requests and zero listening sockets. Neither the interface nor its daemon runs as root.
+Everything runs locally: no account, no cloud, no telemetry, zero network requests and no network socket: the daemon listens only on a Unix socket in your runtime directory. Neither the interface nor its daemon runs as root.
 
 [Website →](https://kori.arthurjean.com)
 
@@ -19,10 +19,10 @@ Everything runs locally: no account, no cloud, no telemetry, zero network reques
 
 | Device | VID:PID | Firmware | What Kori drives |
 |---|---|---|---|
-| NZXT Kraken Base | `1e71:300e` | `0200` | liquid temperature, pump and fan duty, 40 curve points per channel, the LCD |
-| NZXT RGB Controller | `1e71:2021` | `0105` | per-channel color and effects |
+| NZXT Kraken Base | `1e71:300e` | `2.0.0` | liquid temperature, pump and fan duty, 40 curve points per channel, the LCD |
+| NZXT RGB Controller | `1e71:2021` | `1.5.0` | per-channel color and effects |
 
-Any other NZXT device is detected and read. Every write stays disabled with its reason on screen, because support is claimed per device and per firmware, never per product family. A firmware joins that table when a write probe was run on it with an operator watching the hardware, not when a datasheet says it should work.
+Any other NZXT device is detected and listed, and nothing on it is opened or written, because support is claimed per device and per firmware, never per product family. A firmware joins that table when a write probe was run on it with an operator watching the hardware, not when a datasheet says it should work.
 
 Your own machine's answer is one command: `korid --capabilities` reads sysfs, opens no socket, and redacts serials. [`docs/capability-record.json`](./docs/capability-record.json) is what it produced here.
 
@@ -45,7 +45,7 @@ Arch and everything else: unpack `kori-<version>-x86_64-linux.tar.gz` and run `.
 
 ### 2. Join the hardware group
 
-The packages install the udev rule; this decision stays yours because a package cannot make it for you.
+The packages create the `kori` group and install the udev rule; the tarball's installer prints the commands that do both, to run first. Joining the group stays your decision, because a package cannot make it for you.
 
 ```bash
 sudo usermod --append --groups kori "$USER"

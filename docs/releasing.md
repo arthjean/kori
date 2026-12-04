@@ -57,33 +57,48 @@ with the package manager reporting success throughout.
 
 ## Cutting one
 
-1. Bump `version` in `Cargo.toml` and add the matching `<release>` entry to
-   `packaging/desktop/io.github.arthjean.kori.metainfo.xml`. `stage.sh` refuses
-   to run when either disagrees with the tag, because each file is valid on its
-   own while the set is wrong, and the result is a software centre listing a
-   version the binary does not carry.
-2. Run the four validation commands from `AGENTS.md`.
+1. Write the version everywhere it is carried: `version` in `Cargo.toml`
+   (then `cargo check --workspace` for `Cargo.lock`), a `## <version> - <date>`
+   section at the top of `CHANGELOG.md`, the matching `<release>` entry first in
+   `packaging/desktop/io.github.arthjean.kori.metainfo.xml`, and `pkgver` in
+   `packaging/aur/PKGBUILD` with `pkgrel=1`. `stage.sh` refuses to run when
+   `Cargo.toml`, the `<release>` entry or the changelog section disagrees with
+   the tag, because each file is valid on its own while the set is wrong, and
+   the result is a software centre listing a version the binary does not carry.
+   It does not read the `PKGBUILD`, which is why that line is easy to forget.
+   While in the component, check each screenshot's declared `width` and
+   `height` against its file in `docs/screenshots/`.
+2. Run the four validation commands from `AGENTS.md`, with `korid` stopped for
+   `cargo test` as it explains, plus `cargo deny check`.
 3. Build the release binaries (`cargo build --release`), start the `korid` they
-   produced on the machine that holds the hardware, close any window and any
-   `korictl watch`, and run `scripts/budgets.sh`. It exits non-zero when a
-   budget is exceeded; commit its output in `docs/from-source.md` under
-   "Measured footprint". CI measures only `korictl`, because a runner has no
-   display and no Kraken.
-4. Try the packaging without publishing anything: run the **Release** workflow
-   from the Actions tab. It builds, packages, signs, installs, and checks the
-   credential the publication uses, skipping only the one call that creates the
-   release, and leaves the artifacts on the run. What a rehearsal cannot cover
-   is one API call; everything it needs to succeed has already run.
+   produced on the machine that holds the hardware, and run
+   `scripts/budgets.sh`. An open window or `korictl watch` is recorded as a
+   condition rather than refused. It exits non-zero when a budget is exceeded;
+   commit its output in `docs/from-source.md` under "Measured footprint", then
+   start the installed `korid` again. CI measures only `korictl`, because a
+   runner has no display and no Kraken.
+4. Push, and try the packaging without publishing anything: run the **Release**
+   workflow from the Actions tab (`gh workflow run release.yml --ref main`). It
+   builds, packages, signs, installs, and checks the credential the publication
+   uses, skipping only the one call that creates the release, and leaves the
+   artifacts on the run. What a rehearsal cannot cover is one API call;
+   everything it needs to succeed has already run. CI has to be green on the
+   same commit: `release.yml` runs no test of its own.
 5. Tag and push:
 
    ```bash
-   git tag -a v0.1.0 -m "kori 0.1.0"
+   git tag -a v0.1.0 -m "kori 0.1.0" -m "<the release in one paragraph>"
    git push origin v0.1.0
    ```
 
    The workflow builds, packages, signs and publishes the release against that
    tag.
-6. Update the AUR package, below.
+6. Replace the release body. The workflow publishes only the install and
+   verification text, so the changes go in with
+   `gh release edit v<version> --notes-file <notes>` once the run is green.
+7. Update the AUR package, below, once `kori-bin` is published. Until then the
+   `PKGBUILD` in this repository is kept at the released version and Arch users
+   go through the tarball.
 
 ## Verification a user can run
 
