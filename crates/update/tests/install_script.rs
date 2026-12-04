@@ -101,6 +101,35 @@ fn a_flat_install_is_replaced_by_links_and_no_flat_file_remains() {
     assert_eq!(sandbox.kori_version(), "kori 1.2.3");
 }
 
+/// A flat install whose upgrade fails after its links are in place still
+/// starts: no stable path is left pointing at a `current` that does not exist.
+#[test]
+fn a_failed_upgrade_of_a_flat_install_leaves_working_programs() {
+    let sandbox = Sandbox::new("install-flat-fails");
+    let bin = sandbox.prefix().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for binary in BINARIES {
+        let path = bin.join(binary);
+        std::fs::write(&path, format!("#!/bin/sh\necho '{binary} 0.1.0'\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    // The unit cannot be written, which stops install.sh after the links.
+    let units = sandbox.unit_file().parent().unwrap().to_path_buf();
+    std::fs::create_dir_all(&units).unwrap();
+    std::fs::set_permissions(&units, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let tree = sandbox.tree("1.2.3", None);
+    let output = sandbox.install_sh(&tree, None);
+    std::fs::set_permissions(&units, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(!output.status.success(), "{output:?}");
+    let version = sandbox.kori_version();
+    assert!(
+        version == "kori 0.1.0" || version == "kori 1.2.3",
+        "{version}"
+    );
+}
+
 /// systemd splits `ExecStart` on spaces; the quoted path survives it.
 #[test]
 fn a_prefix_with_a_space_yields_a_unit_systemd_accepts() {

@@ -90,6 +90,14 @@ through_current() {
     printf '%slib/kori/current/%s' "$up" "$1"
 }
 
+# The stable links below reach their files through `current`. With no earlier
+# versioned install, nothing reads `current` yet, so it names this version
+# before any link does: a run that stops after relinking a flat install leaves
+# programs that start, not links to nothing.
+if [ ! -e "$lib/current" ] && [ ! -L "$lib/current" ]; then
+    link "$version" "$lib/current"
+fi
+
 for binary in $binaries; do
     link "$(through_current "bin/$binary")" "$prefix/bin/$binary"
 done
@@ -112,7 +120,8 @@ sed "s|^ExecStart=.*|ExecStart=\"$exec_start\"|" "$lib/$version/lib/systemd/user
 chmod 0644 "$unit.kori-new"
 mv -f "$unit.kori-new" "$unit"
 
-# Last, once every other write has succeeded: the switch itself.
+# Last, once every other write has succeeded: the switch itself. Over an
+# earlier versioned install, this is the first write `current` sees.
 link "$version" "$lib/current"
 
 if command -v update-desktop-database >/dev/null 2>&1; then

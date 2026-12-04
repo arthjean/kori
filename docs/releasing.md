@@ -42,7 +42,9 @@ entry, the icon, the metainfo) is a relative link through `current`. One
 `rename(2)` of that link is how `kori-update apply` switches every file at once
 and keeps the previous version to go back to. `install.sh` turns an earlier
 flat install into this layout, and moves `current` last, so a failed install
-leaves the previous version live.
+over a versioned one leaves the previous version live. Over a flat install,
+which has no `current` to keep, `current` names the new version before any
+link reaches through it, so a failed install still leaves programs that start.
 
 The build runs on `ubuntu-22.04` so the binaries carry glibc 2.35, which is the
 oldest GitHub still hosts. That is the floor a user has to clear: Ubuntu 22.04,
