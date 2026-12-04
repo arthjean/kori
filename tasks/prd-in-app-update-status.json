@@ -17,10 +17,10 @@
     {
       "id": "EP-002",
       "title": "Atomic self-update of a tarball install",
-      "status": "IN_REVIEW",
+      "status": "DONE",
       "priority": "P0",
       "stories_total": 4,
-      "stories_done": 0
+      "stories_done": 4
     },
     {
       "id": "EP-003",
@@ -115,53 +115,53 @@
       "id": "US-006",
       "title": "Versioned tarball layout in the installer",
       "epic": "EP-002",
-      "status": "IN_REVIEW",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [],
       "started_at": "2026-12-04",
-      "completed_at": null,
-      "reviewed_at": null
+      "completed_at": "2026-12-04",
+      "reviewed_at": "2026-12-04"
     },
     {
       "id": "US-007",
       "title": "Detect the install method",
       "epic": "EP-002",
-      "status": "IN_REVIEW",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [
         "US-005",
         "US-006"
       ],
       "started_at": "2026-12-04",
-      "completed_at": null,
-      "reviewed_at": null
+      "completed_at": "2026-12-04",
+      "reviewed_at": "2026-12-04"
     },
     {
       "id": "US-008",
       "title": "Download and stage a verified tarball",
       "epic": "EP-002",
-      "status": "IN_REVIEW",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [
         "US-003",
         "US-007"
       ],
       "started_at": "2026-12-04",
-      "completed_at": null,
-      "reviewed_at": null
+      "completed_at": "2026-12-04",
+      "reviewed_at": "2026-12-04"
     },
     {
       "id": "US-009",
       "title": "Switch versions atomically",
       "epic": "EP-002",
-      "status": "IN_REVIEW",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [
         "US-008"
       ],
       "started_at": "2026-12-04",
-      "completed_at": null,
-      "reviewed_at": null
+      "completed_at": "2026-12-04",
+      "reviewed_at": "2026-12-04"
     },
     {
       "id": "US-012",
