@@ -109,6 +109,29 @@ fn flat_files_started_by_the_user_unit_are_a_legacy_tarball() {
     assert_eq!(status["method"], "source");
 }
 
+/// A home reached through a symlink: the unit names the path the operator's
+/// shell knew, while detection starts from this binary's canonical path.
+#[test]
+fn a_legacy_prefix_reached_through_a_symlink_is_still_a_legacy_tarball() {
+    let sandbox = Sandbox::new("status-legacy-link");
+    let real = sandbox.root.join("disk/home");
+    let bin = real.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("korid"), "#!/bin/sh\n").unwrap();
+    let home = sandbox.root.join("home");
+    std::os::unix::fs::symlink(&real, &home).unwrap();
+    std::fs::create_dir_all(sandbox.unit_file().parent().unwrap()).unwrap();
+    std::fs::write(
+        sandbox.unit_file(),
+        format!("[Service]\nExecStart={}/.local/bin/korid\n", home.display()),
+    )
+    .unwrap();
+
+    let status = status_from(&sandbox, &home.join(".local/bin/kori-update"));
+    assert_eq!(status["method"], "tarball_legacy", "{status}");
+    assert_eq!(status["route"], "self");
+}
+
 #[test]
 fn the_package_marker_names_the_method_of_a_packaged_updater() {
     for (value, method, route) in [

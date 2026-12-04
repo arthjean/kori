@@ -175,7 +175,15 @@ fn legacy(exe: &Path, unit_file: &Path) -> Option<Install> {
         return None;
     }
     let unit = std::fs::read_to_string(unit_file).ok()?;
-    if exec_start(&unit)? != korid.to_str()? {
+    // The directory is compared resolved, not as text: `bin` comes from this
+    // executable's canonical path, while the unit names the path the
+    // installer was given, which may pass through a symlink (a home on
+    // another disk). The file name is not resolved, or a versioned install's
+    // `bin/korid` link would lead to the regular file it points at.
+    let started = PathBuf::from(exec_start(&unit)?);
+    if !named(&started, "korid")
+        || std::fs::canonicalize(started.parent()?).ok()? != std::fs::canonicalize(bin).ok()?
+    {
         return None;
     }
     Some(Install::at(
