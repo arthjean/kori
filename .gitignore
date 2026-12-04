@@ -4,6 +4,9 @@
 # What packaging/stage.sh lays out and nfpm packages
 /dist/
 
+# The ledger of a release run (.claude/skills/release), local to this machine
+/tasks/release/
+
 # Agent tooling, local to this machine
 .claude/
 .codex/
