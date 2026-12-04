@@ -23,6 +23,7 @@ use gpui::{Div, div, prelude::*};
 use kori_core::ipc::{Attribution, Revision};
 
 use crate::feed::{CommandSubject, changed_by_sentence};
+use crate::theme::TypeSize;
 use crate::theme::{color, space, text};
 
 use super::Shell;
@@ -286,7 +287,7 @@ impl Shell {
             div()
                 .px(space::MD)
                 .pb(space::XS)
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .text_color(color::EXTERNAL_CHANGE.hsla())
                 .child(notice.to_string()),
         )

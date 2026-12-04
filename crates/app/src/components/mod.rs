@@ -22,9 +22,10 @@ use gpui::{
 };
 
 use crate::assets::Icon;
+use crate::theme::TypeSize;
 use crate::theme::{
     CARD_PADDING_X, CARD_PADDING_Y, CARD_RADIUS, CONTROL_HEIGHT, Color, EYEBROW_GAP, FOCUS_RING,
-    MENU_GLYPH_SIZE, RADIUS, TEXT_INSET, color, space, text,
+    MENU_GLYPH_SIZE, NOTE_GLYPH, PILL_PADDING_X, RADIUS, TEXT_INSET, color, space, text,
 };
 
 pub mod chart;
@@ -236,10 +237,14 @@ fn pill(
     .justify_between()
     .gap(space::SM)
     .min_h(CONTROL_HEIGHT)
-    .px(px(9.0))
+    .px(PILL_PADDING_X)
     .py(px(5.0))
     .rounded(RADIUS)
-    .text_size(text::BODY)
+    .type_size(text::BODY)
+    // A whole-pixel line, so the value's capitals sit on the pill's middle
+    // with the chevron. Left to GPUI's default of 1.618 times the size, the
+    // line is 19.4 tall and its baseline rounds up a pixel at 100%.
+    .line_height(text::LINE_SM)
     .text_color(state.text_color());
 
     let base = focus_ring(base, enabled);
@@ -268,7 +273,7 @@ pub fn section_title(title: impl Into<SharedString>, description: Option<SharedS
         .pb(EYEBROW_GAP)
         .child(
             div()
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .line_height(text::LINE_XS)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(color::TEXT_MUTED.hsla())
@@ -276,7 +281,7 @@ pub fn section_title(title: impl Into<SharedString>, description: Option<SharedS
         )
         .children(description.map(|description| {
             div()
-                .text_size(text::BODY)
+                .type_size(text::BODY)
                 .line_height(text::LINE_SM)
                 .text_color(color::TEXT_MUTED.hsla())
                 .child(description)
@@ -364,7 +369,7 @@ impl Render for Tooltip {
             .bg(color::RAIL.hsla())
             .border_1()
             .border_color(color::SEPARATOR.hsla())
-            .text_size(text::BODY)
+            .type_size(text::BODY)
             .text_color(color::TEXT.hsla())
             .child(self.0.clone())
     }
@@ -440,9 +445,13 @@ impl Note {
             .bg(color::PANEL.hsla())
             .border_1()
             .border_color(accent.alpha(0.6))
-            .text_size(text::BODY)
+            .type_size(text::BODY)
             .line_height(text::LINE_SM)
-            .child(icon(glyph, px(14.0), accent.hsla()).flex_none().mt(px(1.0)))
+            .child(
+                icon(glyph, NOTE_GLYPH, accent.hsla())
+                    .flex_none()
+                    .mt(px(1.0)),
+            )
             .child(
                 div()
                     .flex_none()
@@ -489,14 +498,19 @@ fn field(
         .gap(space::XS)
         .children(label.map(|label| {
             div()
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .text_color(color::TEXT_MUTED.hsla())
                 .child(label)
         }))
-        .child(control)
+        // The control bleeds over the column by the focus ring it reserves
+        // inside its own outline, so its visible edge, not its ring, is what
+        // stands on the column's edge: under its label and its message, and
+        // level with a segmented switch, whose track has no ring to reserve.
+        // A pill kept inside the column sat 2 in from every label over it.
+        .child(div().flex().flex_col().mx(-FOCUS_RING).child(control))
         .children(message.map(|message| {
             div()
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .text_color(message_color)
                 .child(message)
         }))

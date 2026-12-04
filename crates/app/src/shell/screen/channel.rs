@@ -32,6 +32,7 @@ use crate::theme::{
     DEGREE_C, GLYPH_TILE_ICON, META_SEPARATOR, METER_HEIGHT, RADIUS, color, numeric_font, space,
     text,
 };
+use crate::theme::{TypeSize, baseline_drop};
 
 use super::segment::{SegmentTrack, segment, segmented};
 use super::tab::{COOLING_TAB_USE_CURVE, cooling_editor_tab, cooling_switch_tab};
@@ -124,7 +125,7 @@ fn tile(
                 .flex()
                 .items_center()
                 .gap(space::SM)
-                .text_size(text::BODY)
+                .type_size(text::BODY)
                 .text_color(color::TEXT_MUTED.hsla())
                 .child(icon(glyph, GLYPH_TILE_ICON, color::TEXT_MUTED.hsla()).flex_none())
                 .child(name),
@@ -132,11 +133,11 @@ fn tile(
         .child(
             div()
                 .flex()
-                .items_baseline()
+                .items_start()
                 .gap(space::XS)
                 .child(
                     div()
-                        .text_size(text::READING)
+                        .type_size(text::READING)
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .font(numeric_font())
                         .text_color(if current {
@@ -148,13 +149,15 @@ fn tile(
                 )
                 .child(
                     div()
-                        .text_size(text::LABEL_SM)
+                        .mt(baseline_drop(text::READING, text::LABEL_SM))
+                        .type_size(text::LABEL_SM)
                         .text_color(color::TEXT_MUTED.hsla())
                         .child(unit),
                 )
                 .children(qualifier.map(|word| {
                     div()
-                        .text_size(text::LABEL_SM)
+                        .mt(baseline_drop(text::READING, text::LABEL_SM))
+                        .type_size(text::LABEL_SM)
                         .text_color(color::WARNING.hsla())
                         .child(word)
                 })),
@@ -162,7 +165,7 @@ fn tile(
         .child(meter(share.filter(|_| current)))
         .child(
             div()
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .text_color(caption.1)
                 .truncate()
                 .child(caption.0),
@@ -290,14 +293,18 @@ impl Shell {
                     .children(now.map(|(celsius, percent)| {
                         div()
                             .flex()
-                            .items_baseline()
+                            .items_start()
                             .gap(space::XS)
-                            .text_size(text::LABEL_SM)
+                            .type_size(text::LABEL_SM)
                             .text_color(color::TEXT_MUTED.hsla())
-                            .child(format!("At {}{DEGREE_C}", format_temperature(celsius)))
                             .child(
                                 div()
-                                    .text_size(text::BODY_EMPHASIS)
+                                    .mt(baseline_drop(text::BODY_EMPHASIS, text::LABEL_SM))
+                                    .child(format!("At {}{DEGREE_C}", format_temperature(celsius))),
+                            )
+                            .child(
+                                div()
+                                    .type_size(text::BODY_EMPHASIS)
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .font(numeric_font())
                                     .text_color(color::TEXT.hsla())
@@ -307,7 +314,7 @@ impl Shell {
             )
             .children(state.message().cloned().map(|reason| {
                 div()
-                    .text_size(text::LABEL_SM)
+                    .type_size(text::LABEL_SM)
                     .text_color(color::TEXT_MUTED.hsla())
                     .child(reason)
             }))
@@ -315,7 +322,7 @@ impl Shell {
             .when(state.is_enabled(), |card| {
                 card.child(
                     div()
-                        .text_size(text::LABEL_SM)
+                        .type_size(text::LABEL_SM)
                         .text_color(color::TEXT_MUTED.hsla())
                         .child("Drag a point, or use the arrow keys."),
                 )
@@ -354,7 +361,7 @@ impl Shell {
                         .items_center()
                         .gap(space::SM)
                         .min_w_0()
-                        .text_size(text::BODY)
+                        .type_size(text::BODY)
                         .text_color(color::TEXT.hsla())
                         .child(
                             icon(Icon::InfoCircle, GLYPH_TILE_ICON, color::ACCENT.hsla())

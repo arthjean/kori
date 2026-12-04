@@ -31,6 +31,7 @@ use crate::components::{DeviceHealth, DeviceRow, Note, NoteLevel, eyebrow, panel
 use crate::feed::{HistoryState, TREND_METRICS, TREND_STEP_S, TREND_WINDOW_S};
 use crate::link::DeviceSummary;
 use crate::shell::Shell;
+use crate::theme::{CAP_RISE, TypeSize, baseline_drop, line_for};
 use crate::theme::{
     Color, DEGREE_C, DEVICE_LINE_HEIGHT, LEGEND_GAP, LEGEND_KEY, TEXT_INSET, color, numeric_font,
     space, text,
@@ -168,28 +169,35 @@ fn legend_item(name: &'static str, key: Hsla, view: &MetricView<f32>) -> Div {
         (Some(value), None) => celsius(value),
         (None, None) => "--".to_string(),
     };
+    // Tops aligned, the name dropped onto the value's baseline, and the key
+    // centered on the name's capitals: the middle of the name's line, less
+    // the rise the baseline's rounding leaves them at, taken as a whole pixel
+    // because a quad lands on whole pixels and a half rounds back down.
+    let drop = baseline_drop(text::BODY_EMPHASIS, text::LABEL_SM);
     div()
         .flex()
         .flex_none()
-        .items_center()
+        .items_start()
         .gap(LEGEND_GAP)
         .whitespace_nowrap()
         .child(
             div()
                 .flex_none()
+                .mt(drop + (line_for(text::LABEL_SM) - LEGEND_KEY) / 2.0 - CAP_RISE.ceil())
                 .size(LEGEND_KEY)
                 .rounded(LEGEND_KEY)
                 .bg(key),
         )
         .child(
             div()
-                .text_size(text::LABEL_SM)
+                .mt(drop)
+                .type_size(text::LABEL_SM)
                 .text_color(color::TEXT_MUTED.hsla())
                 .child(name),
         )
         .child(
             div()
-                .text_size(text::BODY_EMPHASIS)
+                .type_size(text::BODY_EMPHASIS)
                 .font_weight(FontWeight::MEDIUM)
                 .font(numeric_font())
                 .text_color(if view.copied().is_some() && !view.is_stale() {
@@ -224,14 +232,14 @@ fn overview_cell(label: &'static str, gauge: RadialGauge, detail: String) -> Div
         .child(gauge.render())
         .child(
             div()
-                .text_size(text::BODY_EMPHASIS)
+                .type_size(text::BODY_EMPHASIS)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(color::TEXT.hsla())
                 .child(label),
         )
         .child(
             div()
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .font(numeric_font())
                 .text_color(color::TEXT_MUTED.hsla())
                 .child(detail),
@@ -455,7 +463,7 @@ impl Shell {
             return Some(
                 strip.child(
                     div()
-                        .text_size(text::BODY)
+                        .type_size(text::BODY)
                         .min_h(DEVICE_LINE_HEIGHT)
                         .text_color(color::TEXT_MUTED.hsla())
                         .child("No supported NZXT device detected."),

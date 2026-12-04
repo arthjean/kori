@@ -53,6 +53,7 @@ use crate::shell::screen::write::{WriteSchedule, WriteTarget, write_is_held_back
 use crate::shell::screen::{Disclosure, Popover};
 use crate::shell::sync::{Domain, Revisions};
 use crate::shell::visible::Visible;
+use crate::theme::TypeSize;
 use crate::theme::{
     BLOCK_GAP, COLUMN_MAX_WIDTH, COLUMN_PADDING, FOCUS_RING, NAV_GROUP_INDENT, NAV_ICON_SIZE,
     NAV_ICON_SLOT, NAV_ICON_TOP, NAV_ROW_GAP, NAV_ROW_HEIGHT, NAV_ROW_MARGIN, NAV_ROW_PADDING_X,
@@ -646,11 +647,10 @@ impl Shell {
             .flex_none()
             .w(rail_width(window_chrome::surface_width(window)))
             .h_full()
-            // Paneflow's sidebar root: 13 pixels, regular, on the default line
-            // height. Each row sets its own 14 on 20.
-            .text_size(text::BODY_EMPHASIS)
+            // Paneflow's sidebar root: 13 pixels, regular, on the whole-pixel
+            // line nearest its default. Each row sets its own 14 on 20.
+            .type_size(text::BODY_EMPHASIS)
             .font_weight(FontWeight::NORMAL)
-            .line_height(gpui::phi())
             .child(window_chrome::title_bar(
                 window,
                 &self.window_drag,
@@ -796,7 +796,7 @@ impl Shell {
                     .py(px(2.0))
                     // Paneflow's `section_eyebrow`: 11, semibold, muted, on the
                     // default line height.
-                    .text_size(text::LABEL_SM)
+                    .type_size(text::LABEL_SM)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(color::TEXT_MUTED.hsla())
                     .child(group),
@@ -972,7 +972,7 @@ fn nav_row(
         .px(NAV_ROW_PADDING_X - FOCUS_RING)
         .py(NAV_ROW_PADDING_Y - FOCUS_RING)
         .rounded(NAV_ROW_RADIUS)
-        .text_size(text::NAV)
+        .type_size(text::NAV)
         .line_height(text::NAV_LINE)
         .font_weight(weight)
         .text_color(color::TEXT.hsla()),
@@ -1098,7 +1098,7 @@ impl Render for Shell {
             // Paneflow sets its face on the root element and every surface
             // inherits it, the rail included.
             .font_family(UI_FONT)
-            .text_size(text::BODY)
+            .type_size(text::BODY)
             .text_color(color::TEXT.hsla())
             .child(rail)
             // The hairline between the rail and the column, down the whole

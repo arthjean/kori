@@ -170,6 +170,14 @@ the glass rather than asserted to. Neither extracts pixels from the other.
   kept its wash 4 pixels short, so lit rows stood 6 apart instead of 2. A
   value Kori cannot take as is (a width that breaks 920x640, a control Kori
   has no use for) is a stated divergence in the code beside it.
+- Size text with `type_size` from `theme.rs`, never bare `text_size`: it pairs
+  the size with an even whole-pixel line. GPUI's default line is 1.618 times
+  the size, 19.4 for 12, whose baseline rounds a pixel up at 100%: every tab
+  label stood 1.5 above its ring while measuring 0.25 at 200%. Where sizes mix
+  on one row, align tops and drop the smaller text by `baseline_drop`, because
+  GPUI's `items_baseline` has no baseline to align on. Center a glyph on the
+  capitals of the text beside it, and check alignment on captures at both 100%
+  and 200%, never one alone.
 - Steer by `RssAnon` (budget 110 MiB) and cold start (700 ms median over 5
   launches). Total `VmRSS` is a non-regression ceiling dominated by the GPU
   driver mappings, not an optimization target.

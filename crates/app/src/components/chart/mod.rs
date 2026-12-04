@@ -178,9 +178,12 @@ pub(crate) fn paint_text(
     width
 }
 
-/// Line box of painted text: the face's own proportion, rounded to a pixel.
+/// Line box of painted text: the even whole-pixel line of [`crate::theme::line_for`].
 pub(crate) fn line_height(size: Pixels) -> Pixels {
-    (size * 1.4).round()
+    // The same even whole-pixel line the laid-out text takes, so a label
+    // centered on a gridline by half its line lands on a whole pixel. The old
+    // `1.4` rounded to 15 and 17, odd, and put every axis label on a half.
+    crate::theme::line_for(size)
 }
 
 /// A straight hairline.

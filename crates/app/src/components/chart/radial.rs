@@ -10,6 +10,7 @@ use gpui::{
     prelude::*, px, size,
 };
 
+use crate::theme::TypeSize;
 use crate::theme::{color, text};
 
 /// Side of the square a gauge is drawn in.
@@ -105,14 +106,14 @@ impl RadialGauge {
                     .justify_center()
                     .child(
                         div()
-                            .text_size(text::READING)
+                            .type_size(text::READING)
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(self.value_color)
                             .child(self.value),
                     )
                     .child(
                         div()
-                            .text_size(text::LABEL_SM)
+                            .type_size(text::LABEL_SM)
                             .text_color(color::TEXT_MUTED.hsla())
                             .child(self.caption),
                     ),

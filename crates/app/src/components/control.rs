@@ -16,7 +16,10 @@ use gpui::{
 };
 
 use crate::assets::Icon;
-use crate::theme::{BUTTON_HEIGHT, BUTTON_RADIUS, Color, FOCUS_RING, MENU_GLYPH_SIZE, color, text};
+use crate::theme::TypeSize;
+use crate::theme::{
+    BUTTON_HEIGHT, BUTTON_RADIUS, Color, FOCUS_RING, MENU_GLYPH_SIZE, PILL_PADDING_X, color, text,
+};
 
 use super::{
     ButtonVariant, ControlState, control_pill, field, focus_ring, icon, select_chevron,
@@ -124,7 +127,7 @@ impl Button {
         .min_h(BUTTON_HEIGHT)
         .px(px(10.0))
         .rounded(BUTTON_RADIUS + FOCUS_RING)
-        .text_size(text::BODY)
+        .type_size(text::BODY)
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(label_color)
         // The label is a child of its own so it sits above both fill layers.
@@ -400,13 +403,23 @@ impl Slider {
             // parked inside it. The pill's height and the reserved focus ring
             // stay, which is what keeps this control on the same baseline as
             // the select beside it.
-            slider_surface(self.key.clone(), &state, self.tab_index)
-                .w_full()
-                .children(icons.map(|(low, _)| icon(low, MENU_GLYPH_SIZE, icon_color).flex_none()))
-                .child(track)
-                .children(
-                    icons.map(|(_, high)| icon(high, MENU_GLYPH_SIZE, icon_color).flex_none()),
-                )
+            //
+            // With no fill, the padding that sets a value inside a pill has
+            // nothing to be inside of, and would indent the glyphs from the
+            // label above them. The surface bleeds over it instead, so the
+            // glyphs stand on the column's edges and the focus ring, when it
+            // shows, still has the pill's room around them.
+            div().flex().flex_col().mx(-PILL_PADDING_X).child(
+                slider_surface(self.key.clone(), &state, self.tab_index)
+                    .w_full()
+                    .children(
+                        icons.map(|(low, _)| icon(low, MENU_GLYPH_SIZE, icon_color).flex_none()),
+                    )
+                    .child(track)
+                    .children(
+                        icons.map(|(_, high)| icon(high, MENU_GLYPH_SIZE, icon_color).flex_none()),
+                    ),
+            )
         })
     }
 

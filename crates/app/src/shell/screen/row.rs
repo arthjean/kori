@@ -14,6 +14,7 @@ use gpui::{Div, SharedString, div, prelude::*};
 use crate::assets::Icon;
 use crate::components::{ControlState, Slider};
 use crate::shell::Shell;
+use crate::theme::TypeSize;
 use crate::theme::{READOUT_WIDTH, color, numeric_font, space, text};
 use gpui::Context;
 
@@ -122,7 +123,11 @@ impl Shell {
                 div()
                     .flex_none()
                     .w(READOUT_WIDTH)
-                    .text_size(text::BODY)
+                    // Figures end on the column's edge, where the control under
+                    // this one ends, and a shorter value keeps its sign there.
+                    .text_right()
+                    .type_size(text::BODY)
+                    .line_height(text::LINE_SM)
                     .font(numeric_font())
                     .text_color(color::TEXT.hsla())
                     .child(format!("{value}%")),

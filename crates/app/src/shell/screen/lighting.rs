@@ -30,8 +30,9 @@ use crate::feed::{Command, CommandSubject};
 use crate::lighting::{ChannelEditor, LightingMode};
 use crate::shell::Shell;
 use crate::shell::sync::Domain;
+use crate::theme::TypeSize;
 use crate::theme::{
-    CHANNEL_RING, CHANNEL_RING_WIDTH, Color, GLYPH_TILE_ICON, RING_GLOW_BLUR, color, space, text,
+    CHANNEL_RING, CHANNEL_RING_WIDTH, Color, NOTE_GLYPH, RING_GLOW_BLUR, color, space, text,
 };
 use gpui::Context;
 
@@ -186,7 +187,7 @@ pub(crate) fn field(label: &'static str, control: impl IntoElement) -> Div {
         .min_w_0()
         .child(
             div()
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(color::TEXT_MUTED.hsla())
                 .child(label),
@@ -199,7 +200,7 @@ pub(crate) fn field(label: &'static str, control: impl IntoElement) -> Div {
 /// A quiet line of the card: what was last sent, or why something is refused.
 fn quiet(line: impl Into<SharedString>) -> Div {
     div()
-        .text_size(text::LABEL_SM)
+        .type_size(text::LABEL_SM)
         .text_color(color::TEXT_MUTED.hsla())
         .child(line.into())
 }
@@ -343,9 +344,13 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(space::SM)
-                        .text_size(text::LABEL_SM)
+                        .type_size(text::LABEL_SM)
+                        .line_height(text::LINE_XS)
                         .text_color(color::TEXT_MUTED.hsla())
-                        .child(icon(Icon::InfoCircle, GLYPH_TILE_ICON, color::ACCENT.hsla()))
+                        // 14, as a note's glyph: an inline glyph stays within
+                        // 1.25 times the text beside it, and 16 beside 11 read
+                        // as a second heading.
+                        .child(icon(Icon::InfoCircle, NOTE_GLYPH, color::ACCENT.hsla()).flex_none())
                         .child(format!(
                             "The channels differ. This shows channel {shown}, and a change here sets every channel to it."
                         )),

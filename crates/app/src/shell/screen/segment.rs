@@ -39,6 +39,7 @@ use gpui::{
 };
 
 use crate::components::focus_ring;
+use crate::theme::TypeSize;
 use crate::theme::{
     SEGMENT_EASE, SEGMENT_HEIGHT, SEGMENT_INSET, SEGMENT_LEAD_GAP, SEGMENT_RADIUS, SEGMENT_SLIDE,
     SEGMENT_TRACK_RADIUS, color, space, text,
@@ -101,7 +102,13 @@ pub(crate) fn segment(
         .h_full()
         .px(space::SM)
         .rounded(SEGMENT_RADIUS)
-        .text_size(text::BODY)
+        .type_size(text::BODY)
+        // A whole-pixel line. GPUI's default of 1.618 times the size makes it
+        // 19.4 tall, and at 100% its baseline rounds up a pixel, which left
+        // every label 1.5 above the middle of its tab and of the ring beside
+        // it, measured on the glass. At 16 the capitals sit within half a
+        // pixel of that middle at 100% and at 200%.
+        .line_height(text::LINE_SM)
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(ink)
         .whitespace_nowrap()

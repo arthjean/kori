@@ -23,6 +23,7 @@ use crate::display::{DisplayColorField, DisplayEditor};
 use crate::feed::{Command, now_unix_ms};
 use crate::shell::Shell;
 use crate::shell::sync::Domain;
+use crate::theme::TypeSize;
 use crate::theme::{color, space, text};
 
 use super::lighting::field;
@@ -191,14 +192,14 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(text::LABEL_SM)
+                            .type_size(text::LABEL_SM)
                             .text_color(color::WARNING.hsla())
                             .child(format!("The panel stopped updating: {reason}")),
                     )
             }))
             .children(frame.message().map(|reason| {
                 div()
-                    .text_size(text::LABEL_SM)
+                    .type_size(text::LABEL_SM)
                     .text_color(color::WARNING.hsla())
                     .child(reason.to_string())
             }));
@@ -284,7 +285,7 @@ impl Shell {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(text::LABEL_SM)
+                    .type_size(text::LABEL_SM)
                     .text_color(color::TEXT_MUTED.hsla())
                     .truncate()
                     .child(note),

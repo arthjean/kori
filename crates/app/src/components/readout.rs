@@ -8,6 +8,7 @@
 
 use gpui::{Div, Hsla, SharedString, div, prelude::*};
 
+use crate::theme::TypeSize;
 use crate::theme::{DEVICE_LINE_HEIGHT, META_SEPARATOR, color, numeric_font, space, text};
 
 /// How a device presents in a [`DeviceRow`].
@@ -109,7 +110,7 @@ impl DeviceRow {
             .min_w_0()
             .min_h(DEVICE_LINE_HEIGHT)
             .gap(space::SM)
-            .text_size(text::BODY)
+            .type_size(text::BODY)
             .child(
                 div()
                     .flex_none()

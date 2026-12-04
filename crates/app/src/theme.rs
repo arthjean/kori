@@ -17,7 +17,7 @@
 //! read it as one opaque color. Nothing here reuses a vendor logo, asset or
 //! wordmark.
 
-use gpui::{Font, FontFeatures, FontStyle, FontWeight, Hsla, Pixels, Rgba, px};
+use gpui::{Font, FontFeatures, FontStyle, FontWeight, Hsla, Pixels, Rgba, Styled, px};
 use std::sync::Arc;
 
 /// Product name shown in the shell. Deliberately not a vendor trademark.
@@ -325,6 +325,68 @@ pub mod text {
     pub const HEADING: Pixels = px(26.0);
 }
 
+/// The line a text of `size` is set on when nothing sets one for it: the even
+/// whole pixel nearest GPUI's default of 1.618 times the size.
+///
+/// The default itself is fractional, 19.4 for 12, and a fractional line puts
+/// the baseline on a half pixel that rounds up at 100%: labels measured 1.5
+/// above the middle of the glyph or the box beside them while measuring 0.25
+/// at 200%. A whole line ends that, and an even one keeps the half-leading's
+/// fraction the same at every size of line, so the text sits where the 16 that
+/// was measured on the glass puts it. Rounded to the nearest even pixel rather
+/// than shrunk, the layout every screen was drawn to moves by under a pixel.
+pub fn line_for(size: Pixels) -> Pixels {
+    let line = f32::from(size) * 1.618_034;
+    px((line / 2.0).round() * 2.0)
+}
+
+/// Geist's vertical extent as GPUI places its baseline, per unit of size.
+///
+/// GPUI centers ascent plus descent in the line, so a baseline sits
+/// `(ASCENT - DESCENT) / 2` of the size under the line's middle. These are
+/// the face's `usWinAscent` and `usWinDescent` rather than its `hhea` 1.005
+/// and 0.295: the `hhea` pair put a unit beside a 20-pixel reading a pixel
+/// above the reading's baseline, measured on the glass at 100% and at 200%,
+/// and the `win` pair matches every row that mixes sizes.
+pub const FONT_ASCENT: f32 = 1.088;
+pub const FONT_DESCENT: f32 = 0.262;
+
+/// How far above the middle of its line GPUI leaves the middle of the
+/// capitals, once it has rounded the baseline to the pixel grid: a pixel at
+/// 100%, half of one at 200%, measured on the tabs, the legend and the curve's
+/// bubble. A mark drawn by hand beside a text, a legend key or a bubble around
+/// a painted label, is centered this much higher to meet the capitals.
+pub const CAP_RISE: Pixels = px(0.5);
+
+/// How far below the top of its own line a text of `size` has its baseline.
+fn baseline_in_line(size: Pixels) -> f32 {
+    f32::from(line_for(size)) / 2.0 + f32::from(size) * (FONT_ASCENT - FONT_DESCENT) / 2.0
+}
+
+/// How far to drop a text of `follower` size, laid top-aligned beside a text
+/// of `lead` size, so the two share a baseline.
+///
+/// GPUI lays text out without a baseline to align on, so `items_baseline`
+/// falls back to the boxes: a unit beside a reading sat 3 below it, and a
+/// series name 1 above its value. Rows that mix sizes align their tops and
+/// drop the smaller text by this, whole pixels so it lands on the grid.
+pub fn baseline_drop(lead: Pixels, follower: Pixels) -> Pixels {
+    px((baseline_in_line(lead) - baseline_in_line(follower)).round())
+}
+
+/// Set a text size together with its whole-pixel line.
+///
+/// Every text size in the interface goes through this, so no label is left on
+/// GPUI's fractional default. A `line_height` set after it still wins, which is
+/// how a control with a fixed line of its own keeps it.
+pub trait TypeSize: Styled + Sized {
+    fn type_size(self, size: Pixels) -> Self {
+        self.text_size(size).line_height(line_for(size))
+    }
+}
+
+impl<T: Styled> TypeSize for T {}
+
 /// The interface face, bundled so every machine renders the same letters.
 /// Paneflow sets it on the root element, the rail included.
 pub const UI_FONT: &str = "Geist";
@@ -364,20 +426,31 @@ pub const NAV_ROW_PADDING_Y: Pixels = px(6.0);
 pub const NAV_ROW_GAP: Pixels = px(2.0);
 /// Classic's `rail_row_radius`: 8 on a 32-pixel row, circular.
 pub const NAV_ROW_RADIUS: Pixels = px(8.0);
-/// A navigation glyph in Paneflow's 20-pixel folder slot, set on the label's
-/// line the way `sidebar_glyph_top` sets it: `ceil((20 - 15) / 2)` from the top
-/// of the 20-pixel line, not centered on the half pixel.
+/// A navigation glyph in Paneflow's 20-pixel folder slot.
+///
+/// A stated divergence from Paneflow's `sidebar_glyph_top`, which sets it
+/// `ceil((20 - 15) / 2) = 3` from the top of the 20-pixel line. Measured on
+/// the glass at 200%, that centers the glyph on the label's x-height, a full
+/// pixel under the middle of its capitals, so the glyph read as sagging below
+/// the word. A glyph beside mixed-case text is centered on the cap height, the
+/// rule SF Symbols and Lucide are drawn to, and 2 puts it there in Geist at 14
+/// on 20.
 pub const NAV_ICON_SIZE: Pixels = px(15.0);
 pub const NAV_ICON_SLOT: Pixels = px(20.0);
-pub const NAV_ICON_TOP: Pixels = px(3.0);
+pub const NAV_ICON_TOP: Pixels = px(2.0);
 /// Gap between the glyph slot and the label of a navigation entry.
 pub const NAV_TITLE_GAP: Pixels = px(8.0);
 /// The rail header above the destinations, Paneflow's `Workspaces` band: 36
-/// tall, 8 in on both sides and 8 off its foot, its label another 7 in so it
+/// tall, 8 in on both sides and 8 off its foot, its label another 10 in so it
 /// starts where the row glyphs do.
+///
+/// Paneflow's 7 reaches the left of the glyph slot, but a 15-pixel glyph is
+/// centered in that 20-pixel slot and its ink starts 3 further in, so the
+/// heading and the wordmark above it stood 3 left of every glyph under them.
+/// 10 puts all three on one edge, measured on the glass at 200%.
 pub const RAIL_HEADER_HEIGHT: Pixels = px(36.0);
 pub const RAIL_HEADER_INSET: Pixels = px(8.0);
-pub const RAIL_HEADER_LABEL_INSET: Pixels = px(7.0);
+pub const RAIL_HEADER_LABEL_INSET: Pixels = px(10.0);
 /// What the header calls the list under it. Paneflow names its list
 /// `Workspaces`; Kori's three destinations are views of the hardware.
 pub const RAIL_HEADING: &str = "Hardware";
@@ -390,8 +463,9 @@ pub const RAIL_BUTTON: Pixels = px(36.0);
 pub const RAIL_BUTTON_RADIUS: Pixels = px(12.0);
 pub const RAIL_BUTTON_GLYPH: Pixels = px(18.0);
 /// Indent of a group label in the navigation: the row margin plus its
-/// padding, so the label starts where the glyphs do.
-pub const NAV_GROUP_INDENT: Pixels = px(15.0);
+/// padding plus the glyph's inset in its slot, so the label starts on the ink
+/// of the glyphs under it, as the rail header does.
+pub const NAV_GROUP_INDENT: Pixels = px(18.0);
 
 /// Corner radius of a field: a select trigger, a color field. Classic's
 /// settings control radius.
@@ -439,6 +513,9 @@ pub const DEVICE_LINE_HEIGHT: Pixels = px(22.0);
 /// them on the same baseline: Paneflow's 28-pixel select trigger and small
 /// `kit::button`, plus the focus ring reserved around them.
 pub const CONTROL_HEIGHT: Pixels = px(32.0);
+/// Inline padding of a value pill, inside its focus ring: Paneflow's
+/// `select_trigger`, 9 from the visible edge to the value.
+pub const PILL_PADDING_X: Pixels = px(9.0);
 pub const BUTTON_HEIGHT: Pixels = px(32.0);
 /// Width clamp of a select trigger.
 pub const SELECT_MIN_WIDTH: Pixels = px(190.0);
@@ -532,6 +609,9 @@ pub const LEGEND_GAP: Pixels = px(6.0);
 pub const CURVE_EDITOR_HEIGHT: Pixels = px(248.0);
 /// The meter under a status tile's reading.
 pub const METER_HEIGHT: Pixels = px(4.0);
+/// A glyph inline with an 11- or 12-pixel line of a note: within 1.25 times
+/// the text beside it, on the same 14 as that line.
+pub const NOTE_GLYPH: Pixels = px(14.0);
 /// An icon that names a reading or a channel beside its label.
 pub const GLYPH_TILE_ICON: Pixels = px(16.0);
 /// A segmented switch, coss ui's Tabs at their default size: a 30-pixel tab

@@ -35,6 +35,7 @@ use crate::shell::Shell;
 use gpui::Context;
 use std::time::Instant;
 
+use crate::theme::TypeSize;
 use crate::theme::{RADIUS, color, space, text};
 
 use super::tab::{COOLING_TAB_DELETE, COOLING_TAB_PROFILE, COOLING_TAB_REVERT, COOLING_TAB_SAVE};
@@ -77,7 +78,7 @@ fn write_status() -> Div {
         .child(
             div()
                 .min_w_0()
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .text_color(color::TEXT_MUTED.hsla())
                 .child("Saving. The hardware holds its previous program until this clears."),
         )

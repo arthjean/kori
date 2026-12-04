@@ -23,6 +23,7 @@ use gpui::{
 use crate::components::{ControlState, focus_ring, parse_hex_color, surface};
 use crate::display::DisplayColorField;
 use crate::shell::Shell;
+use crate::theme::TypeSize;
 use crate::theme::{
     COLOR_CHIP_WIDTH, Color, FOCUS_RING, HUE_KNOB, HUE_TRACK, RADIUS, SWATCH_CELL, SWATCH_DOT,
     color, numeric_font, space, text,
@@ -185,7 +186,7 @@ pub(crate) fn palette_row(
         .child(
             div()
                 .ml(space::SM)
-                .text_size(text::LABEL_SM)
+                .type_size(text::LABEL_SM)
                 .font(numeric_font())
                 .text_color(match current_color {
                     Some(_) => color::TEXT_MUTED.hsla(),
@@ -385,13 +386,13 @@ impl Shell {
                 .child(
                     div()
                         .truncate()
-                        .text_size(text::LABEL_SM)
+                        .type_size(text::LABEL_SM)
                         .text_color(color::TEXT_MUTED.hsla())
                         .child(label),
                 )
                 .child(
                     div()
-                        .text_size(text::BODY)
+                        .type_size(text::BODY)
                         .font(numeric_font())
                         .text_color(match (parsed, enabled) {
                             (None, _) => color::DANGER.hsla(),

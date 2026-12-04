@@ -406,9 +406,14 @@ fn paint_bubble(
     } else {
         center.y + BUBBLE_GAP
     };
+    // On whole pixels, so the quad and the text inside it round the same way:
+    // left on the node's fractional height, the label stood a pixel above the
+    // middle of its bubble at 100%.
+    let top = top.round();
     let left = (center.x - width / 2.0)
         .max(bounds.origin.x)
-        .min(bounds.origin.x + bounds.size.width - width);
+        .min(bounds.origin.x + bounds.size.width - width)
+        .round();
     let bubble = Bounds::new(point(left, top), size(width, BUBBLE_HEIGHT));
     window.paint_quad(
         gpui::fill(bubble, color::MENU.hsla())
@@ -422,7 +427,7 @@ fn paint_bubble(
         &label,
         point(
             left + BUBBLE_PADDING_X,
-            top + (BUBBLE_HEIGHT - line_height(text::LABEL_SM)) / 2.0,
+            top + (BUBBLE_HEIGHT - line_height(text::LABEL_SM)) / 2.0 + crate::theme::CAP_RISE,
         ),
         text::LABEL_SM,
         color::TEXT.hsla(),

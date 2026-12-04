@@ -24,6 +24,7 @@ use crate::components::{
 };
 use crate::display::DisplayColorField;
 use crate::shell::Shell;
+use crate::theme::TypeSize;
 use crate::theme::{
     BLOCK_GAP, FOCUS_RING, MENU_CHECK_SIZE, MENU_MAX_HEIGHT, MENU_MAX_WIDTH, MENU_MIN_WIDTH,
     MENU_OFFSET, MENU_PADDING, MENU_RADIUS, MENU_ROW_GAP, MENU_ROW_HEIGHT, MENU_ROW_INSET,
@@ -195,14 +196,14 @@ fn screen(title: &'static str, subtitle: &'static str) -> Div {
             .px(TEXT_INSET)
             .child(
                 div()
-                    .text_size(text::HEADING)
+                    .type_size(text::HEADING)
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(color::TEXT.hsla())
                     .child(title),
             )
             .child(
                 div()
-                    .text_size(text::BODY_EMPHASIS)
+                    .type_size(text::BODY_EMPHASIS)
                     .line_height(text::BODY_LINE)
                     .text_color(color::TEXT_MUTED.hsla())
                     .child(subtitle),
@@ -247,7 +248,7 @@ fn row_text(title: impl Into<SharedString>, lines: impl IntoIterator<Item = Shar
         .gap(px(2.0))
         .child(
             div()
-                .text_size(text::BODY_EMPHASIS)
+                .type_size(text::BODY_EMPHASIS)
                 .line_height(text::ROW_LINE)
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(color::TEXT.hsla())
@@ -255,7 +256,7 @@ fn row_text(title: impl Into<SharedString>, lines: impl IntoIterator<Item = Shar
         )
         .children(lines.into_iter().map(|line| {
             div()
-                .text_size(text::BODY)
+                .type_size(text::BODY)
                 .line_height(text::LINE_SM)
                 .text_color(color::TEXT_MUTED.hsla())
                 .child(line)
@@ -437,7 +438,7 @@ impl Shell {
                         .px(MENU_ROW_INSET)
                         .rounded(MENU_ROW_RADIUS)
                         .cursor_pointer()
-                        .text_size(text::NAV)
+                        .type_size(text::NAV)
                         .text_color(color::TEXT.hsla())
                         .when(focus_visible(), |this| {
                             this.focus(|this| {
