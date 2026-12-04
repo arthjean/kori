@@ -350,7 +350,9 @@ fn a_version_that_is_not_staged_is_refused_and_current_stays() {
 /// Cuts `apply` after each of its filesystem operations in turn, until a run
 /// completes. After every cut `kori --version` prints N or N+1, and a second
 /// `apply` finishes the update.
-fn killed_at_every_step(name: &str, install: &dyn Fn(&Sandbox)) {
+/// `unit_changed` is what the uncut run records: a cut between the unit's
+/// rewrite and the record must not make the retry report it unchanged.
+fn killed_at_every_step(name: &str, install: &dyn Fn(&Sandbox), unit_changed: bool) {
     let mut cut = 1;
     loop {
         let sandbox = Sandbox::new(name);
@@ -413,6 +415,10 @@ fn killed_at_every_step(name: &str, install: &dyn Fn(&Sandbox)) {
         let state = sandbox.state();
         assert_eq!(state["from"], RUNNING, "after operation {cut}: {state}");
         assert_eq!(state["to"], NEXT, "after operation {cut}: {state}");
+        assert_eq!(
+            state["unit_changed"], unit_changed,
+            "after operation {cut}: {state}"
+        );
         cut += 1;
         assert!(cut < 200, "apply never completed");
     }
@@ -420,10 +426,14 @@ fn killed_at_every_step(name: &str, install: &dyn Fn(&Sandbox)) {
 
 #[test]
 fn a_tarball_apply_killed_at_any_step_leaves_a_working_version() {
-    killed_at_every_step("apply-kill", &|sandbox| sandbox.install_version(RUNNING));
+    killed_at_every_step(
+        "apply-kill",
+        &|sandbox| sandbox.install_version(RUNNING),
+        false,
+    );
 }
 
 #[test]
 fn a_legacy_apply_killed_at_any_step_leaves_a_working_version() {
-    killed_at_every_step("apply-kill-legacy", &legacy_install);
+    killed_at_every_step("apply-kill-legacy", &legacy_install, true);
 }

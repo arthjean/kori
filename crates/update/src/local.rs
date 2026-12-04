@@ -154,6 +154,7 @@ pub fn record_switch_intent(dirs: &Dirs, from: &str, to: &str) -> Result<(), Fai
     let mut state = read_state(dirs);
     state.remove("outcome");
     state.remove("applied_at");
+    state.remove("unit_changed");
     state.insert("from".to_owned(), from.into());
     state.insert("to".to_owned(), to.into());
     write_state(dirs, &state)
@@ -166,6 +167,23 @@ pub fn recorded_from(dirs: &Dirs, to: &str) -> Option<String> {
         return None;
     }
     state.get("from")?.as_str().map(str::to_owned)
+}
+
+/// Records that the switch to `to` rewrites the user unit, before the unit is
+/// written: a run killed after the write leaves the unit equal to the new
+/// template, so the retry could not tell it changed from the unit alone.
+pub fn record_unit_change(dirs: &Dirs, to: &str) -> Result<(), Failure> {
+    let mut state = read_state(dirs);
+    state.insert("to".to_owned(), to.into());
+    state.insert("unit_changed".to_owned(), true.into());
+    write_state(dirs, &state)
+}
+
+/// Whether a switch to `to`, completed or cut short, recorded a unit change.
+pub fn recorded_unit_change(dirs: &Dirs, to: &str) -> bool {
+    let state = read_state(dirs);
+    state.get("to").and_then(|v| v.as_str()) == Some(to)
+        && state.get("unit_changed").and_then(|v| v.as_bool()) == Some(true)
 }
 
 /// Records a completed switch. An `outcome` left by an earlier update is

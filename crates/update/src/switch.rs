@@ -84,7 +84,8 @@ fn run(job: &Apply<'_>) -> Result<Event, Failure> {
         live
     };
 
-    let unit_changed = rewrite_unit(job.dirs, root, &target)?;
+    let unit_changed =
+        rewrite_unit(job.dirs, root, &target, &to)? || local::recorded_unit_change(job.dirs, &to);
     local::record_apply(
         job.dirs,
         &Applied {
@@ -197,8 +198,9 @@ fn migrate(root: &Path, lib: &Path, running: &str) -> Result<(), Failure> {
 }
 
 /// Writes the new version's unit, with `ExecStart` set to the stable `korid`,
-/// when it differs from the installed one. Returns whether it did.
-fn rewrite_unit(dirs: &Dirs, root: &Path, target: &Path) -> Result<bool, Failure> {
+/// when it differs from the installed one, recording the change first.
+/// Returns whether it wrote.
+fn rewrite_unit(dirs: &Dirs, root: &Path, target: &Path, to: &str) -> Result<bool, Failure> {
     let Ok(template) = std::fs::read_to_string(target.join(UNIT_TEMPLATE)) else {
         return Ok(false);
     };
@@ -221,6 +223,8 @@ fn rewrite_unit(dirs: &Dirs, root: &Path, target: &Path) -> Result<bool, Failure
     if std::fs::read_to_string(&path).is_ok_and(|installed| installed == unit) {
         return Ok(false);
     }
+    local::record_unit_change(dirs, to)?;
+    step();
     local::write_atomically(&path, unit.as_bytes())?;
     step();
     Ok(true)
