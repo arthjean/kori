@@ -30,3 +30,9 @@ korid libm.so.6
 # and check-linked-libraries.sh fails the release if that stops being true.
 korictl libc.so.6
 korictl libgcc_s.so.1
+
+# Recorded on 2026-12-04. The updater links no display library either: its TLS
+# stack is rustls over ring, compiled in, so it adds no dependency to the
+# packages.
+kori-update libc.so.6
+kori-update libgcc_s.so.1

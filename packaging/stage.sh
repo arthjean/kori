@@ -14,6 +14,8 @@
 #   dist/kori-<version>-x86_64-linux.tar.gz   the same tree, prefix-relative,
 #                                             for every distribution without a
 #                                             package of its own
+#   dist/RELEASE-NOTES.md           this version's changelog section
+#   dist/install-method/{deb,rpm}/  the install-method marker of each package
 
 set -eu
 
@@ -45,7 +47,7 @@ fi
 
 # Every binary the packages install, named here once: a release missing one
 # would be a package whose documentation names a command that is not there.
-binaries="kori korid korictl"
+binaries="kori korid korictl kori-update"
 for binary in $binaries; do
     if [ ! -x "$target/$binary" ]; then
         echo "stage: $target/$binary is missing; run cargo build --release --workspace first" >&2
@@ -58,6 +60,28 @@ root=$dist/root
 for binary in $binaries; do
     install -Dm0755 "$target/$binary" "$root/usr/bin/$binary"
 done
+
+# How this copy was installed, read by `kori-update` to pick the route an update
+# may take. One file per packager, because nfpm builds both packages from the
+# same tree and the marker is the one byte that has to differ between them.
+for method in deb rpm; do
+    mkdir -p "$dist/install-method/$method"
+    printf '%s\n' "$method" >"$dist/install-method/$method/install-method"
+done
+
+# The release notes kori-update shows before an update: the changelog section of
+# this version and nothing else, listed in SHA256SUMS so the updater can check
+# them against the signed manifest. The heading line itself is dropped; the
+# section ends at the next version's heading.
+awk -v version="$version" '
+    index($0, "## " version " ") == 1 { inside = 1; next }
+    inside && /^## / { exit }
+    inside { print }
+' CHANGELOG.md | sed '/./,$!d' >"$dist/RELEASE-NOTES.md"
+if ! grep -q '[^[:space:]]' "$dist/RELEASE-NOTES.md"; then
+    echo "stage: CHANGELOG.md's '## $version' section is empty" >&2
+    exit 1
+fi
 install -Dm0644 packaging/udev/70-kori.rules "$root/usr/lib/udev/rules.d/70-kori.rules"
 install -Dm0644 packaging/desktop/kori.desktop "$root/usr/share/applications/kori.desktop"
 install -Dm0644 packaging/icons/kori.svg "$root/usr/share/icons/hicolor/scalable/apps/kori.svg"

@@ -92,6 +92,26 @@ contents:
     dst: /usr/bin/korictl
     file_info:
       mode: 0755
+  # The updater, and the only binary here that opens a network socket: on the
+  # operator's request, or once a day when they opted in. Links libc and
+  # libgcc_s alone, like the command line.
+  - src: ./dist/root/usr/bin/kori-update
+    dst: /usr/bin/kori-update
+    file_info:
+      mode: 0755
+
+  # Tells kori-update it was installed by a package manager, and which one, so
+  # it hands an update to PackageKit instead of rewriting files it does not own.
+  - src: ./dist/install-method/deb/install-method
+    dst: /usr/lib/kori/install-method
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: ./dist/install-method/rpm/install-method
+    dst: /usr/lib/kori/install-method
+    packager: rpm
+    file_info:
+      mode: 0644
 
   # The unit staged for a package install, whose ExecStart names /usr/bin/korid
   # rather than the home directory the repository's copy points at.

@@ -5,10 +5,11 @@
 #
 #   git tag -a v0.1.0 -m "..." && git push origin v0.1.0
 #
-# Run from the Actions tab instead and every job below runs, down to the
-# credential the publication uses. Only the one call that creates the release is
-# skipped, so a rehearsal exercises everything a tag would except the act that
-# cannot be undone. That is how a packaging change is tried before a tag exists.
+# Run from the Actions tab instead and every job below runs, the publication
+# included: the release is created as a draft, downloaded back and verified by
+# the kori-update it ships, then deleted. A rehearsal exercises everything a tag
+# would except the one act that cannot be undone, turning the draft public. That
+# is how a packaging change is tried before a tag exists.
 #
 # The smoke jobs are the reason this is three stages rather than one. A package
 # that builds is not a package that installs: the .rpm names its dependencies as
@@ -41,6 +42,11 @@ env:
   # job that then signs what it produced.
   NFPM_VERSION: 2.47.0
   NFPM_SHA256: 0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783
+  # The signer of SHA256SUMS, pinned the same way. The digest was taken from the
+  # upstream tarball after its own minisign signature verified against
+  # jedisct1's published key (RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3).
+  MINISIGN_VERSION: "0.12"
+  MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
 
 jobs:
   build:
@@ -79,6 +85,18 @@ jobs:
             *) echo "release: '$version' is not a version" >&2; exit 1 ;;
           esac
           echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      # Checked before anything is compiled. A release kori-update cannot verify
+      # is a release no installed copy will ever update to, so a run without the
+      # key fails here, rehearsal included, rather than publishing one.
+      - name: Check the signing key is configured
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+        run: |
+          if [ -z "$MINISIGN_SECRET_KEY" ]; then
+            echo "release: the MINISIGN_SECRET_KEY secret is not set; docs/releasing.md explains it" >&2
+            exit 1
+          fi
 
       # See the note in ci.yml: the fontconfig and freetype -dev packages are
       # left out so this build keeps dlopening the first and compiling the
@@ -147,7 +165,46 @@ jobs:
 
       - name: Record the digests
         working-directory: dist
-        run: sha256sum ./*.tar.gz ./*.deb ./*.rpm | tee SHA256SUMS
+        run: sha256sum ./*.tar.gz ./*.deb ./*.rpm ./RELEASE-NOTES.md | tee SHA256SUMS
+
+      - name: Fetch minisign
+        run: |
+          set -eu
+          url=https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}-linux.tar.gz
+          curl --silent --show-error --fail --location --output minisign.tar.gz "$url"
+          echo "${MINISIGN_SHA256}  minisign.tar.gz" | sha256sum --check --strict
+          tar --extract --gzip --file minisign.tar.gz --strip-components 2 minisign-linux/x86_64/minisign
+
+      # The signature kori-update trusts: prehashed (minisign's default), over
+      # the manifest that already names every artifact's digest, with the version
+      # in the trusted comment, which minisign signs a second time. The secret key
+      # only ever exists in a file readable by this user, removed in the same step.
+      - name: Sign the digests
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          key=$RUNNER_TEMP/kori-release.key
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$MINISIGN_SECRET_KEY" >"$key"
+          printf '%s\n' "$MINISIGN_PASSWORD" |
+            ./minisign -S -s "$key" -m dist/SHA256SUMS -x dist/SHA256SUMS.minisig -t "kori $VERSION"
+
+      # The updater's own verifier, run on what is about to be published. A
+      # release it refuses (wrong key, legacy mode, a comment or a file name that
+      # disagrees with the version) stops here, before any smoke job or the
+      # publication.
+      - name: Verify the release the way kori-update will
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          answer=$(target/release/kori-update verify-release dist/)
+          echo "$answer"
+          test "$answer" = "{\"schema\":1,\"event\":\"verified\",\"version\":\"$VERSION\"}"
 
       # One attestation covering every artifact named in SHA256SUMS: a Sigstore
       # signature over a SLSA provenance statement that binds each digest to this
@@ -168,7 +225,9 @@ jobs:
             dist/*.tar.gz
             dist/*.deb
             dist/*.rpm
+            dist/RELEASE-NOTES.md
             dist/SHA256SUMS
+            dist/SHA256SUMS.minisig
           if-no-files-found: error
 
   smoke-deb:
@@ -207,6 +266,8 @@ jobs:
           test -x /usr/bin/kori
           test -x /usr/bin/korid
           test -x /usr/bin/korictl
+          test -x /usr/bin/kori-update
+          test "$(cat /usr/lib/kori/install-method)" = deb
           test -f /usr/lib/udev/rules.d/70-kori.rules
           test -f /usr/share/applications/kori.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/kori.svg
@@ -222,7 +283,7 @@ jobs:
           set -eu
           # Every soname in the ELF headers, satisfied by what the Depends line
           # pulled in and nothing else.
-          for binary in /usr/bin/kori /usr/bin/korid /usr/bin/korictl; do
+          for binary in /usr/bin/kori /usr/bin/korid /usr/bin/korictl /usr/bin/kori-update; do
             if ldd "$binary" | grep 'not found'; then
               echo "$binary is missing a library the package should have pulled in" >&2
               exit 1
@@ -239,6 +300,9 @@ jobs:
           # No daemon runs in the container, and version is the one command
           # that still answers then: it exits 0 with a null daemon_version.
           korictl version
+          # Opens no socket: config reads a file that does not exist yet.
+          kori-update --version
+          kori-update config
 
       - name: Assert removal leaves nothing behind
         env:
@@ -247,6 +311,8 @@ jobs:
           set -eu
           apt-get remove --yes kori
           test ! -e /usr/bin/kori
+          test ! -e /usr/bin/kori-update
+          test ! -e /usr/lib/kori/install-method
           test ! -e /usr/lib/udev/rules.d/70-kori.rules
           # Deliberately kept: removing a group that still owns hwmon attributes
           # is worse than leaving an empty system group.
@@ -290,6 +356,8 @@ jobs:
           test -x /usr/bin/kori
           test -x /usr/bin/korid
           test -x /usr/bin/korictl
+          test -x /usr/bin/kori-update
+          test "$(cat /usr/lib/kori/install-method)" = rpm
           test -f /usr/lib/udev/rules.d/70-kori.rules
           test -f /usr/share/applications/kori.desktop
           test -f /usr/share/icons/hicolor/scalable/apps/kori.svg
@@ -301,7 +369,7 @@ jobs:
       - name: Assert the binaries resolve their libraries
         run: |
           set -eu
-          for binary in /usr/bin/kori /usr/bin/korid /usr/bin/korictl; do
+          for binary in /usr/bin/kori /usr/bin/korid /usr/bin/korictl /usr/bin/kori-update; do
             if ldd "$binary" | grep 'not found'; then
               echo "$binary is missing a library the package should have pulled in" >&2
               exit 1
@@ -314,6 +382,8 @@ jobs:
           # No daemon runs in the container, and version is the one command
           # that still answers then: it exits 0 with a null daemon_version.
           korictl version
+          kori-update --version
+          kori-update config
 
   smoke-tarball:
     name: install the tarball on Arch
@@ -352,6 +422,7 @@ jobs:
           test -x "$HOME/.local/bin/kori"
           test -x "$HOME/.local/bin/korid"
           test -x "$HOME/.local/bin/korictl"
+          test -x "$HOME/.local/bin/kori-update"
           test -f "$HOME/.local/share/applications/kori.desktop"
           test -f "$HOME/.local/share/icons/hicolor/scalable/apps/kori.svg"
           # The unit is written against the prefix the run installed into, not
@@ -365,6 +436,7 @@ jobs:
           "$HOME/.local/bin/korid" --version
           "$HOME/.local/bin/korid" --capabilities >/dev/null
           "$HOME/.local/bin/korictl" version
+          "$HOME/.local/bin/kori-update" --version
 
   publish:
     needs: [build, smoke-deb, smoke-rpm, smoke-tarball]
@@ -436,7 +508,11 @@ jobs:
 
               gh attestation verify kori_${VERSION}-1_amd64.deb --repo ${GITHUB_REPOSITORY}
 
-          \`SHA256SUMS\` covers the same files for a check without GitHub's CLI.
+          \`SHA256SUMS\` covers the same files for a check without GitHub's CLI, and
+          \`SHA256SUMS.minisig\` signs it with the key \`kori-update\` trusts
+          (\`packaging/keys/kori-release.pub\` in the repository):
+
+              minisign -Vm SHA256SUMS -p kori-release.pub
           EOF
 
       # GH_REPO rather than a checkout: this job has no use for the source, it
@@ -444,23 +520,108 @@ jobs:
       # repository by shelling out to git and fails in a directory that is not a
       # clone.
       #
-      # No --verify-tag for the same reason, and because it guards against
-      # nothing here. It exists to stop `gh release create` from inventing a tag
-      # that does not exist yet, and this job only ever runs because that exact
-      # tag was pushed.
+      # One path for a tag and for a rehearsal: both create a draft, which only
+      # maintainers can see and which `releases/latest` never resolves to, and
+      # both check what GitHub then serves. Only the last step differs. A
+      # rehearsal's draft carries a throwaway tag that GitHub does not create
+      # until a draft is published, so nothing about it can reach a user.
+      #
+      # The assets are the files SHA256SUMS lists plus the manifest and its
+      # signature, read from the manifest rather than listed here, so the release
+      # carries exactly what is signed.
+      - name: Create the release as a draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -eu
+          if [ "$EVENT" = push ]; then
+            tag=$TAG
+            set -- --verify-tag
+          else
+            tag=rehearsal-$RUN
+            set -- --target "$GITHUB_SHA"
+          fi
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          assets=$(awk '{ name = $2; sub(/^\.\//, "", name); print "dist/" name }' dist/SHA256SUMS)
+          # shellcheck disable=SC2086 # one file name per word, none with a space
+          gh release create "$tag" "$@" --draft \
+            --title "Kori $VERSION" \
+            --notes-file notes.md \
+            $assets dist/SHA256SUMS dist/SHA256SUMS.minisig
+
+      # The bytes a user's kori-update will receive are the ones GitHub serves,
+      # not the ones this job uploaded. They are downloaded back and checked by
+      # the kori-update shipped inside the published tarball itself.
+      - name: Verify what GitHub serves, with the shipped kori-update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ steps.draft.outputs.tag }}
+        run: |
+          set -eu
+          gh release download "$TAG" --dir served
+          # Exactly the signed files, the manifest and its signature: nothing
+          # missing and nothing extra.
+          expected=$( { awk '{ name = $2; sub(/^\.\//, "", name); print name }' dist/SHA256SUMS
+                        echo SHA256SUMS; echo SHA256SUMS.minisig; } | sort)
+          test "$(ls served | sort)" = "$expected"
+          (cd served && sha256sum --check --strict SHA256SUMS)
+          tar --extract --gzip --to-stdout \
+            --file "served/kori-${VERSION}-x86_64-linux.tar.gz" \
+            "kori-${VERSION}-x86_64-linux/bin/kori-update" >kori-update
+          chmod +x kori-update
+          answer=$(./kori-update verify-release served/)
+          echo "$answer"
+          test "$answer" = "{\"schema\":1,\"event\":\"verified\",\"version\":\"$VERSION\"}"
+
+      # A rehearsal ends here, whether or not it got this far: its draft is
+      # removed so rehearsals leave nothing behind.
+      - name: Remove the rehearsal draft
+        if: always() && github.event_name != 'push' && steps.draft.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.draft.outputs.tag }}
+        run: gh release delete "$TAG" --yes
+
+      # A tag's draft becomes the release only once what GitHub serves has
+      # verified. Should a check above fail, the draft stays, invisible to users,
+      # for a maintainer to inspect.
       - name: Publish the release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.build.outputs.version }}
           TAG: ${{ github.ref_name }}
+        run: gh release edit "$TAG" --draft=false
+
+      # The path every installed copy takes: releases/latest/download, GitHub's
+      # redirects to its asset host, TLS against the system's trust store, and
+      # the key compiled into the shipped binary. The answer must be exactly
+      # up_to_date at this version, since the binary asking is this release.
+      # Retried briefly, because the latest-release redirect can trail the
+      # publication by a few seconds.
+      - name: Check the release through the feed kori-update uses
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -eu
-          gh release create "$TAG" \
-            --title "Kori $VERSION" \
-            --notes-file notes.md \
-            "dist/kori-${VERSION}-x86_64-linux.tar.gz" \
-            "dist/kori_${VERSION}-1_amd64.deb" \
-            "dist/kori-${VERSION}-1.x86_64.rpm" \
-            dist/SHA256SUMS
+          expected="{\"schema\":1,\"event\":\"up_to_date\",\"version\":\"$VERSION\"}"
+          for attempt in 1 2 3 4 5 6; do
+            answer=$(./kori-update check || true)
+            echo "attempt $attempt: $answer"
+            if [ "$answer" = "$expected" ]; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "release: kori-update does not see $VERSION as the latest signed release" >&2
+          exit 1
