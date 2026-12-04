@@ -11,6 +11,7 @@
 | 1.3 | 2026-12-04 | Arthur Jean | EP-001 implemented: proven criteria ticked; EP-001 DoD aligned with US-002 on a replayed release; `config` output stated as a JSON event; the lock criterion extended to `check`; `ring` deprecation, debug-only test keys and exit codes recorded |
 | 1.4 | 2026-12-04 | Arthur Jean | The run lock is declared per command by an exhaustive `match` and taken by the dispatcher, so the US-003 criterion covers every locking command, present and future; the publication becomes draft, verify what GitHub serves, then publish, so a rehearsal proves the US-004 publish criterion and every tag ends with a real-feed `check` |
 | 1.5 | 2026-12-04 | Arthur Jean | EP-001 certified by review: `check` compares versions by SemVer precedence (a signed `1.2.3+build` was offered to 1.2.3 as an update); three findings left open as decisions under Open Questions |
+| 1.6 | 2026-12-04 | Arthur Jean | EP-002 implemented: `status`, `download` and `apply` exist; the unit's `ExecStart` is quoted and `install.sh` refuses a prefix holding `"` or `\`; `KORI_UPDATE_ROOT` and two fault hooks are debug-only; the leftover sweep runs for commands that take the lock; `--package` is deferred to US-014; `apply` records its `from` before the switch; the Arch smoke criterion waits on a release run |
 
 ## Problem Statement
 
@@ -196,6 +197,7 @@ Reference implementations, read from local checkouts: paths starting with `t3cod
 | How a release is published | Create the release directly on a tag and skip it on a rehearsal; create a draft, verify what GitHub serves, then publish | **Draft, verify, publish, on one path for both.** Both a tag and a rehearsal create a draft (a rehearsal under a throwaway `rehearsal-<run>` tag GitHub does not create), download it back, require exactly the signed files plus the manifest and its signature, check their digests, and run `verify-release` with the `kori-update` extracted from the served tarball. A rehearsal then deletes the draft; a tag makes it public and runs that `kori-update check` against the real feed, which must answer `up_to_date` at the tag's version. The bytes a user receives are the ones verified, and a draft that fails stays invisible. |
 | How the tests trust fixture keys | Sign fixtures with the release key; a build-time key path; a run-time override | **`KORI_UPDATE_TEST_PUBKEYS`, compiled only under `debug_assertions`.** The integration tests run the debug binary against fixtures signed by throwaway keys (`crates/update/tests/fixtures/sign.sh`). A release binary has no such variable: it ignores it and does not even contain the string. |
 | Button size | t3code's 32 px circle; Kori's rail button | **`RAIL_BUTTON` (36) and `RAIL_BUTTON_RADIUS`**, as for the gear it sits beside. t3code's button also matches its own footer neighbors. The code states the divergence beside the constant, as AGENTS.md requires. |
+| How a test produces a full disk, a kill mid-`apply`, or another `/usr` | Real faults (a small tmpfs, `kill` on a timer, a chroot); variables read by a debug build only | **Debug-only variables** (`crates/update/src/hooks.rs`): `KORI_UPDATE_TEST_NO_SPACE_AFTER`, `KORI_UPDATE_TEST_ABORT_AT`, `KORI_UPDATE_ROOT`. A tmpfs needs root or a user namespace, and a timed kill cannot hit each operation in turn. As with the test keys, a release binary neither reads nor contains them. |
 | Notes link for AUR and source builds | Embed a browser; copy the URL; `cx.open_url` | **`cx.open_url`.** It goes through the XDG OpenURI portal (`platform.rs:601-604`) and opens no socket in the window. |
 
 ## Edge Cases & Error States
@@ -360,6 +362,8 @@ A tarball install under `~/.local` downloads, verifies and stages a new version 
 
 **Definition of Done:** in a scratch home directory holding a version-N install, `kori-update download` then `kori-update apply`, run against a fixture feed for N+1, make `~/.local/bin/kori --version` print N+1. An integration test that kills `apply` at each of its steps finds `kori --version` printing N or N+1 every time.
 
+*Both runs are `crates/update/tests/apply.rs`: N is an `install.sh` install of the tested build, N+1 the signed 99.0.0 fixture tarball `tests/fixtures/sign.sh` builds, and every command runs from `~/.local/bin/kori-update` as the window will.*
+
 #### US-006: Versioned tarball layout in the installer
 **Description:** As an operator installing from the tarball, I want the installer to put each version in its own directory and link stable paths to it, so that later updates can switch versions atomically.
 
@@ -367,15 +371,19 @@ A tarball install under `~/.local` downloads, verifies and stages a new version 
 **Dependencies:** None
 
 **Acceptance Criteria:**
-- [ ] Given `install.sh` run from `kori-1.2.3-x86_64-linux/` with the default prefix, when it finishes, then the four binaries are in `~/.local/lib/kori/1.2.3/bin/`.
-- [ ] Given the same run, when it finishes, then `~/.local/lib/kori/current` is a relative symlink to `1.2.3`.
-- [ ] Given the same run, when it finishes, then `~/.local/bin/{kori,korid,korictl,kori-update}` are relative symlinks through `../lib/kori/current/bin/`.
-- [ ] Given the same run, when it finishes, then the desktop entry, the icon and the metainfo under `~/.local/share` are symlinks through `current`.
-- [ ] Given the same run, when it finishes, then the user unit's `ExecStart` is the absolute stable path `~/.local/bin/korid`.
-- [ ] Given a flat install (regular `kori*` files in `~/.local/bin`), when `install.sh` runs, then each is replaced by its symlink through a same-directory `rename`, and no regular `kori*` file remains in `~/.local/bin`.
-- [ ] Given a `PREFIX` containing a space, when `install.sh` runs and then `systemd-analyze --user verify` checks the unit, then it reports no error.
-- [ ] Given `~/.local/bin` made read-only before a second install of a newer version, when `install.sh` runs, then it exits non-zero and `current` still names the earlier version.
+- [x] Given `install.sh` run from `kori-1.2.3-x86_64-linux/` with the default prefix, when it finishes, then the four binaries are in `~/.local/lib/kori/1.2.3/bin/`.
+  - *The version comes from a `VERSION` file `packaging/stage.sh` now writes into the tarball, not from the directory name, which an operator may rename.*
+- [x] Given the same run, when it finishes, then `~/.local/lib/kori/current` is a relative symlink to `1.2.3`.
+- [x] Given the same run, when it finishes, then `~/.local/bin/{kori,korid,korictl,kori-update}` are relative symlinks through `../lib/kori/current/bin/`.
+- [x] Given the same run, when it finishes, then the desktop entry, the icon and the metainfo under `~/.local/share` are symlinks through `current`.
+- [x] Given the same run, when it finishes, then the user unit's `ExecStart` is the absolute stable path `~/.local/bin/korid`.
+  - *Written quoted, `ExecStart="<prefix>/bin/korid"`, with `%` doubled, because systemd splits the line on spaces. `$` is left alone: `systemd-analyze verify` reads `$$` in the command path as two dollar signs.*
+- [x] Given a flat install (regular `kori*` files in `~/.local/bin`), when `install.sh` runs, then each is replaced by its symlink through a same-directory `rename`, and no regular `kori*` file remains in `~/.local/bin`.
+- [x] Given a `PREFIX` containing a space, when `install.sh` runs and then `systemd-analyze --user verify` checks the unit, then it reports no error.
+  - *A prefix holding `"` or `\` is refused before any write: systemd rejects those characters in a command path whatever the quoting ("Executable path contains special characters").*
+- [x] Given `~/.local/bin` made read-only before a second install of a newer version, when `install.sh` runs, then it exits non-zero and `current` still names the earlier version.
 - [ ] Given the release smoke job on Arch, when it installs the tarball, then it asserts the layout above.
+  - *The assertions are in `release.yml`'s `smoke-tarball` job. Not ticked: they run only in a release run or a `workflow_dispatch` rehearsal, and none has run since they were written.*
 
 #### US-007: Detect the install method
 **Description:** As the window, I want `kori-update status` to say how this copy of Kori was installed and which route an update may take, so that the button never offers an action that cannot work.
@@ -384,15 +392,18 @@ A tarball install under `~/.local` downloads, verifies and stages a new version 
 **Dependencies:** Blocked by US-005, US-006
 
 **Acceptance Criteria:**
-- [ ] Given a canonical executable path matching `<root>/lib/kori/<semver>/bin/kori-update`, with a writable `<root>/lib/kori/current`, when `status` runs, then it prints `method: tarball` and `route: self`.
-- [ ] Given a flat install, where `<P>/bin/korid` is a regular file and the user unit's `ExecStart` is exactly `<P>/bin/korid`, when `status` runs, then it prints `method: tarball_legacy` and `route: self`.
-- [ ] Given `/usr/lib/kori/install-method` containing `deb`, when `status` runs, then it prints `method: deb` and `route: packagekit`.
-- [ ] Given `/usr/lib/kori/install-method` containing `rpm`, when `status` runs, then it prints `method: rpm` and `route: packagekit`.
-- [ ] Given `/usr/lib/kori/install-method` containing `aur`, when `status` runs, then it prints `method: aur` and `route: notify`.
-- [ ] Given none of the above, for example a binary in `target/release`, when `status` runs, then it prints `method: source` and `route: notify`.
-- [ ] Given an unreadable marker or an unknown marker value, when `status` runs, then it prints `method: source` and `route: notify`.
-- [ ] Given any method, when `status` runs, then it prints the stable paths of `kori`, `korid` and `kori-update` for that install.
-- [ ] Given `KORI_UPDATE_ROOT` pointing at a fixture tree, when `status` runs in a test, then detection reads that tree instead of `/usr` and `$HOME`.
+- [x] Given a canonical executable path matching `<root>/lib/kori/<semver>/bin/kori-update`, with a writable `<root>/lib/kori/current`, when `status` runs, then it prints `method: tarball` and `route: self`.
+  - *Printed as one JSON event, `{"schema":1,"event":"status","method":"tarball","route":"self","version":…,"root":…,"kori":…,"korid":…,"kori_update":…}`. "Writable" is asked of the kernel with `access(2)` on `<root>/lib/kori`, the directory the rename writes.*
+- [x] Given a flat install, where `<P>/bin/korid` is a regular file and the user unit's `ExecStart` is exactly `<P>/bin/korid`, when `status` runs, then it prints `method: tarball_legacy` and `route: self`.
+- [x] Given `/usr/lib/kori/install-method` containing `deb`, when `status` runs, then it prints `method: deb` and `route: packagekit`.
+  - *The marker speaks only for an updater at `/usr/bin/kori-update`: a build in `target/` on a machine that has the package installed is a source build.*
+- [x] Given `/usr/lib/kori/install-method` containing `rpm`, when `status` runs, then it prints `method: rpm` and `route: packagekit`.
+- [x] Given `/usr/lib/kori/install-method` containing `aur`, when `status` runs, then it prints `method: aur` and `route: notify`.
+- [x] Given none of the above, for example a binary in `target/release`, when `status` runs, then it prints `method: source` and `route: notify`.
+- [x] Given an unreadable marker or an unknown marker value, when `status` runs, then it prints `method: source` and `route: notify`.
+- [x] Given any method, when `status` runs, then it prints the stable paths of `kori`, `korid` and `kori-update` for that install.
+- [x] Given `KORI_UPDATE_ROOT` pointing at a fixture tree, when `status` runs in a test, then detection reads that tree instead of `/usr` and `$HOME`.
+  - *Compiled only under `debug_assertions`, like `KORI_UPDATE_TEST_PUBKEYS`. It replaces `/` for `/usr` and `/etc`; `$HOME` and the `XDG_*` variables already point every test at its scratch home, so the variable does not redirect them a second time.*
 
 #### US-008: Download and stage a verified tarball
 **Description:** As the operator, I want `kori-update download` to fetch the new tarball, check its digest against the verified manifest and unpack it beside the live version, so that nothing live changes until I restart.
@@ -401,15 +412,22 @@ A tarball install under `~/.local` downloads, verifies and stages a new version 
 **Dependencies:** Blocked by US-003, US-007
 
 **Acceptance Criteria:**
-- [ ] Given `route: self` and an available version, when `download` runs, then it streams the tarball named in the verified manifest to `$XDG_CACHE_HOME/kori/updates/<version>/<file>.partial`.
-- [ ] Given the stream, when the received share crosses a whole percent, then one line `{"schema":1,"event":"progress","percent":N}` is printed.
-- [ ] Given a completed file whose SHA-256 differs from the manifest's, when checked, then the file is deleted and the event is `failed` with reason `digest_mismatch`.
-- [ ] Given a stream that exceeds 64 MiB, when read, then it stops and the event is `failed` with reason `too_large`.
-- [ ] Given a tar entry that is a symlink, a hard link, an absolute path or contains `..`, when unpacking, then unpacking stops, the staging directory is removed, and the reason is `unsafe_archive`.
-- [ ] Given a valid archive, when unpacked into `<root>/lib/kori/<version>.staging` and renamed to `<root>/lib/kori/<version>`, then the event is `downloaded` with `orchestrator` set to `<root>/lib/kori/<version>/bin/kori-update`.
-- [ ] Given `ENOSPC` during the download or the unpacking, when it occurs, then partial files are removed, `current` is unchanged, and the reason is `no_space`.
-- [ ] Given a `.partial` or `.staging` left by a killed run, when the next `kori-update` command starts, then they are removed before it acts.
-- [ ] Given `route` other than `self`, when `download` runs without `--package`, then the event is `failed` with reason `not_self_updatable` and nothing is written under `<root>`.
+- [x] Given `route: self` and an available version, when `download` runs, then it streams the tarball named in the verified manifest to `$XDG_CACHE_HOME/kori/updates/<version>/<file>.partial`.
+  - *The digest is computed while the file streams (ring's SHA-256, already linked through rustls), so it is read once. The whole download has a 15 min budget, a judgment value: a 64 MiB artifact fits it at about 75 kB/s, and a stalled link does not hold the lock for ever.*
+- [x] Given the stream, when the received share crosses a whole percent, then one line `{"schema":1,"event":"progress","percent":N}` is printed.
+  - *One line per read that passes at least one whole percent, carrying the new percent, so a large read does not print a burst. The share needs the response's `Content-Length`; without one no progress line is printed.*
+- [x] Given a completed file whose SHA-256 differs from the manifest's, when checked, then the file is deleted and the event is `failed` with reason `digest_mismatch`.
+- [x] Given a stream that exceeds 64 MiB, when read, then it stops and the event is `failed` with reason `too_large`.
+  - *Both when the length is announced, refused before the body is read, and when it is not, counted as it arrives. The unpacked total is capped too, at 512 MiB.*
+- [x] Given a tar entry that is a symlink, a hard link, an absolute path or contains `..`, when unpacking, then unpacking stops, the staging directory is removed, and the reason is `unsafe_archive`.
+  - *Any entry that is neither a regular file nor a directory is refused the same way, and so is an entry outside the archive's `kori-<version>-x86_64-linux/` directory. Files are created with `O_EXCL` and mode 0755 or 0644, never the archive's own bits.*
+- [x] Given a valid archive, when unpacked into `<root>/lib/kori/<version>.staging` and renamed to `<root>/lib/kori/<version>`, then the event is `downloaded` with `orchestrator` set to `<root>/lib/kori/<version>/bin/kori-update`.
+- [x] Given `ENOSPC` during the download or the unpacking, when it occurs, then partial files are removed, `current` is unchanged, and the reason is `no_space`.
+  - *A full disk cannot be produced on demand in a test without root or a user namespace (which Ubuntu's runners restrict), so a debug-only `KORI_UPDATE_TEST_NO_SPACE_AFTER=<bytes>` makes the write past that count fail with `ENOSPC`; the error is mapped from `ErrorKind::StorageFull`, which is what the kernel's `ENOSPC` becomes.*
+- [x] Given a `.partial` or `.staging` left by a killed run, when the next `kori-update` command starts, then they are removed before it acts.
+  - *Every command that takes the run lock sweeps them, right after taking it. A command that does not take the lock (`status`, `config`, `verify-release`) cannot tell a leftover from a file a running download is still writing, so it leaves them.*
+- [x] Given `route` other than `self`, when `download` runs without `--package`, then the event is `failed` with reason `not_self_updatable` and nothing is written under `<root>`.
+  - *Refused before any request. `--package` itself is not parsed yet: it arrives with US-014, which is what acts on it.*
 
 #### US-009: Switch versions atomically
 **Description:** As the operator, I want `kori-update apply` to switch every Kori file to a staged version in one atomic step and keep the previous version, so that an interruption never leaves a broken mix.
@@ -418,16 +436,21 @@ A tarball install under `~/.local` downloads, verifies and stages a new version 
 **Dependencies:** Blocked by US-008
 
 **Acceptance Criteria:**
-- [ ] Given a staged version, when `apply <version>` runs, then `current` names that version afterwards.
-- [ ] Given a `strace -e trace=rename,renameat2` of the same run, when read, then `current` was replaced by exactly one rename from `current.new`.
-- [ ] Given the switch, when it completes, then `update.json` records `from`, `to` and `applied_at`.
-- [ ] Given directories under `<root>/lib/kori/` older than the previous version, when `apply` succeeds, then they are deleted.
-- [ ] Given the previous version's directory, when `apply` succeeds, then it remains.
-- [ ] Given a `tarball_legacy` install, when `apply` runs, then the flat binaries are moved into `<root>/lib/kori/<running version>/bin/` and the US-006 layout is in place before the switch.
-- [ ] Given the new version's unit template, when it differs from the installed user unit after the `ExecStart` rewrite, then the unit is rewritten and `update.json` records `unit_changed: true`.
-- [ ] Given the new version's `70-kori.rules` differing from `/etc/udev/rules.d/70-kori.rules`, when `apply` runs, then nothing under `/etc` is written and the event carries the root command block that `install.sh` prints.
-- [ ] Given `apply` naming a version that is not staged, when it runs, then the event is `failed` with reason `not_staged` and `current` is unchanged.
-- [ ] Given a test that kills `apply` after each of its filesystem operations, when `~/.local/bin/kori --version` runs afterwards, then it prints the old or the new version every time.
+- [x] Given a staged version, when `apply <version>` runs, then `current` names that version afterwards.
+- [x] Given a `strace -e trace=rename,renameat2` of the same run, when read, then `current` was replaced by exactly one rename from `current.new`.
+  - *The test traces `renameat` too, which glibc may use for `rename(2)`. CI now installs `strace` for it.*
+- [x] Given the switch, when it completes, then `update.json` records `from`, `to` and `applied_at`.
+  - *`from` and `to` are written before the rename and `applied_at` after it, so a run killed in between still leaves the version a rollback returns to; a retry reads it back instead of recording the live version as `from`.*
+- [x] Given directories under `<root>/lib/kori/` older than the previous version, when `apply` succeeds, then they are deleted.
+- [x] Given the previous version's directory, when `apply` succeeds, then it remains.
+- [x] Given a `tarball_legacy` install, when `apply` runs, then the flat binaries are moved into `<root>/lib/kori/<running version>/bin/` and the US-006 layout is in place before the switch.
+  - *Moved by hard link (a copy across filesystems), then each stable path replaced by its link through one rename, `kori-update` first: from then on, a run cut short is detected as a tarball install and finishes the layout.*
+- [x] Given the new version's unit template, when it differs from the installed user unit after the `ExecStart` rewrite, then the unit is rewritten and `update.json` records `unit_changed: true`.
+- [x] Given the new version's `70-kori.rules` differing from `/etc/udev/rules.d/70-kori.rules`, when `apply` runs, then nothing under `/etc` is written and the event carries the root command block that `install.sh` prints.
+  - *`install.sh`'s block now runs `groupadd --force`, so the same five commands can be run again on a machine that already has the group.*
+- [x] Given `apply` naming a version that is not staged, when it runs, then the event is `failed` with reason `not_staged` and `current` is unchanged.
+- [x] Given a test that kills `apply` after each of its filesystem operations, when `~/.local/bin/kori --version` runs afterwards, then it prints the old or the new version every time.
+  - *The cut is a debug-only `KORI_UPDATE_TEST_ABORT_AT=<n>`, which aborts after operation `n`. The test walks `n` up until a run completes, for a tarball and for a legacy install, and after each cut also checks that a second `apply` finishes the update with `from` intact.*
 
 ---
 
