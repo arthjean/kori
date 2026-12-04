@@ -96,7 +96,11 @@ fn run(job: &Apply<'_>) -> Result<Event, Failure> {
     )?;
     step();
     let root_command = rules_command(job.system_root, &target);
-    prune(&lib, &from, &to);
+    // With no switch recorded to the live version, `from` is that version
+    // too, and nothing tells the previous one from older ones: keep them all.
+    if from != to {
+        prune(&lib, &from, &to);
+    }
 
     Ok(Event::Applied {
         from,

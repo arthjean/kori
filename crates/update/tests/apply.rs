@@ -178,6 +178,27 @@ fn versions_older_than_the_previous_one_are_removed() {
     assert!(lib(&sandbox).join(NEXT).is_dir());
 }
 
+/// `apply` naming the live version with no switch recorded to it, as after
+/// `install.sh` put that version in place: there is no previous version to
+/// tell from the older ones, so none is removed.
+#[test]
+fn applying_the_live_version_again_removes_no_version() {
+    let sandbox = Sandbox::new("apply-live-again");
+    sandbox.install_version(RUNNING);
+    // A newer version installed by hand, with this build as its updater.
+    let tree = sandbox.tree(NEXT, Some(Path::new(env!("CARGO_BIN_EXE_kori-update"))));
+    let output = sandbox.install_sh(&tree, None);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(current(&sandbox), Path::new(NEXT));
+
+    apply(&sandbox, NEXT).assert_event("applied");
+    assert!(
+        lib(&sandbox).join(RUNNING).join("bin/kori").is_file(),
+        "the version before {NEXT} was removed"
+    );
+    assert_eq!(sandbox.kori_version(), format!("kori {NEXT}"));
+}
+
 #[test]
 fn a_legacy_install_is_moved_into_the_layout_before_the_switch() {
     let sandbox = Sandbox::new("apply-legacy");
