@@ -126,20 +126,19 @@ fn watch_exits_quietly_when_its_reader_closes_the_pipe() {
 #[test]
 fn watch_prints_closing_and_exits_5_when_the_daemon_stops() {
     let mut harness = Harness::start("cli-watch-closing");
-    let mut child = spawn(harness.socket(), &["watch", "--topic", "events"]);
-    let stdout = child.stdout.take().unwrap();
-    let reader = std::thread::spawn(move || {
-        BufReader::new(stdout)
-            .lines()
-            .map(Result::unwrap)
-            .collect::<Vec<_>>()
-    });
-    // Let the subscription settle before the daemon goes.
-    let mut client = harness.client();
-    harness.wait_for_status(&mut client, Duration::from_secs(3), |status| {
-        status.clients.len() == 2
-    });
-    drop(client);
+    let mut child = spawn(
+        harness.socket(),
+        &["watch", "--topic", "events", "--topic", "telemetry"],
+    );
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    // The first push proves the subscription is being served. Seeing the
+    // connection in `status.clients` did not: that happens at the handshake,
+    // and a `subscribe` the daemon accepts after `daemon_stopping` starts past
+    // that event, so the watch would only ever print `closing`.
+    let mut first = String::new();
+    stdout.read_line(&mut first).unwrap();
+    assert!(first.contains("\"push\":\"telemetry\""), "{first}");
+    let reader = std::thread::spawn(move || stdout.lines().map(Result::unwrap).collect::<Vec<_>>());
     harness.stop();
 
     assert_eq!(exit_code(&mut child, Duration::from_secs(5)), 5);
