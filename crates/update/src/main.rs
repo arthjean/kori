@@ -199,11 +199,18 @@ fn check(dirs: &Dirs, err: &mut dyn Write) -> Event {
     let version = release.version.to_string();
     // A signed release at or below the running version is either the one
     // installed or an older one replayed; neither is offered.
-    if release.version > running {
+    if is_newer(&release.version, &running) {
         Event::Available { version }
     } else {
         Event::UpToDate { version }
     }
+}
+
+/// Whether `release` is above `running` in SemVer precedence. Not `>`:
+/// semver's `Ord` also orders build metadata, which precedence ignores, so a
+/// signed `1.2.3+rebuild` would otherwise be offered to 1.2.3 as an update.
+fn is_newer(release: &semver::Version, running: &semver::Version) -> bool {
+    release.cmp_precedence(running).is_gt()
 }
 
 fn fetch_event(error: FetchError) -> Event {
@@ -287,6 +294,17 @@ mod tests {
 
         drop(held);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_a_higher_precedence_is_newer() {
+        let v = |text: &str| semver::Version::parse(text).unwrap();
+        assert!(is_newer(&v("1.2.4"), &v("1.2.3")));
+        assert!(is_newer(&v("1.2.3"), &v("1.2.3-rc.1")));
+        assert!(!is_newer(&v("1.2.3"), &v("1.2.3")));
+        assert!(!is_newer(&v("1.2.2"), &v("1.2.3")));
+        assert!(!is_newer(&v("1.2.3+rebuild"), &v("1.2.3")));
+        assert!(!is_newer(&v("1.2.3-rc.1"), &v("1.2.3")));
     }
 
     #[test]
