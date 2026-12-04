@@ -176,6 +176,10 @@ fn the_write_path_opens_only_for_a_firmware_the_probe_validated() {
                 .find_map(|_| {
                     let harness = Harness::start_lit("lighting-validated", firmware, 3);
                     let mut client = harness.client();
+                    // Answered once the daemon is up, so the clock below starts
+                    // at the writes rather than at the daemon's start-up, which
+                    // a loaded runner stretches past the floor on its own.
+                    client.status().unwrap();
                     let sent = Instant::now();
                     let outcome = client.apply_lighting(lighting(2, "7C5CFF")).unwrap();
                     let refused = client.apply_lighting(lighting(2, "00FF00")).unwrap();
