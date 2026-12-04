@@ -1,0 +1,198 @@
+// SPDX-FileCopyrightText: 2026 Arthur Jean
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What `kori-update` keeps on disk: the operator's setting, its own state and
+//! the lock that keeps two runs from acting at once.
+//!
+//! - `$XDG_CONFIG_HOME/kori/update.toml` holds `auto_check`, the one choice
+//!   the operator makes. Off unless the file says `true`.
+//! - `$XDG_STATE_HOME/kori/update.json` holds what the updater observed. It is
+//!   read as an open map and written back whole, so a field a newer
+//!   `kori-update` added survives an older one recording its check.
+//! - `$XDG_STATE_HOME/kori/update.lock` is held with `flock` for the life of
+//!   any run that touches the network or the install.
+
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use crate::event::Failure;
+
+/// How long a recorded check keeps `check --if-due` from making another.
+pub const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
+
+/// The directories this run reads and writes.
+#[derive(Debug, Clone)]
+pub struct Dirs {
+    pub config: PathBuf,
+    pub state: PathBuf,
+}
+
+impl Dirs {
+    /// Resolves the XDG directories from the process environment. A relative
+    /// `XDG_*` value is ignored, as the specification requires.
+    pub fn from_env() -> Result<Self, Failure> {
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute());
+        let base = |variable: &str, fallback: &str| -> Result<PathBuf, Failure> {
+            match std::env::var_os(variable).map(PathBuf::from) {
+                Some(path) if path.is_absolute() => Ok(path),
+                _ => home
+                    .as_ref()
+                    .map(|home| home.join(fallback))
+                    .ok_or(Failure::NoHome),
+            }
+        };
+        Ok(Self {
+            config: base("XDG_CONFIG_HOME", ".config")?.join("kori"),
+            state: base("XDG_STATE_HOME", ".local/state")?.join("kori"),
+        })
+    }
+
+    pub fn config_file(&self) -> PathBuf {
+        self.config.join("update.toml")
+    }
+
+    pub fn state_file(&self) -> PathBuf {
+        self.state.join("update.json")
+    }
+
+    pub fn lock_file(&self) -> PathBuf {
+        self.state.join("update.lock")
+    }
+}
+
+/// `auto_check` as the configuration file states it. A missing file, a file
+/// that does not parse and a value that is not a boolean all read as `false`,
+/// and the file is left exactly as it was.
+pub fn auto_check(dirs: &Dirs) -> bool {
+    std::fs::read_to_string(dirs.config_file())
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|table| table.get("auto_check").and_then(toml::Value::as_bool))
+        .unwrap_or(false)
+}
+
+/// Writes `auto_check`, keeping every other key. A file that exists and does
+/// not parse is refused rather than replaced: its bytes may be the operator's.
+pub fn set_auto_check(dirs: &Dirs, value: bool) -> Result<(), Failure> {
+    let path = dirs.config_file();
+    let mut table = match std::fs::read_to_string(&path) {
+        Ok(text) => text
+            .parse::<toml::Table>()
+            .map_err(|_| Failure::ConfigUnreadable)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
+        Err(_) => return Err(Failure::ConfigUnreadable),
+    };
+    table.insert("auto_check".to_owned(), toml::Value::Boolean(value));
+    let text = toml::to_string(&table).map_err(|_| Failure::Io)?;
+    write_atomically(&path, text.as_bytes())
+}
+
+/// Seconds since the epoch.
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or(0)
+}
+
+fn read_state(dirs: &Dirs) -> serde_json::Map<String, serde_json::Value> {
+    std::fs::read(dirs.state_file())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// When the last check that reached the network started.
+pub fn last_check(dirs: &Dirs) -> Option<u64> {
+    read_state(dirs)
+        .get("last_check_at")
+        .and_then(serde_json::Value::as_u64)
+}
+
+/// Records that a check reached the network at `at`.
+pub fn record_check(dirs: &Dirs, at: u64) -> Result<(), Failure> {
+    let mut state = read_state(dirs);
+    state.insert("last_check_at".to_owned(), at.into());
+    let bytes = serde_json::to_vec_pretty(&state).map_err(|_| Failure::Io)?;
+    write_atomically(&dirs.state_file(), &bytes)
+}
+
+/// Whether `check --if-due` should reach the network now. A recorded time in
+/// the future, which a clock set back produces, counts as due rather than as a
+/// reason never to check again.
+pub fn check_due(last: Option<u64>, now: u64) -> bool {
+    match last {
+        None => true,
+        Some(last) if last > now => true,
+        Some(last) => now - last >= CHECK_INTERVAL_SECS,
+    }
+}
+
+/// Holds the run lock until dropped.
+#[derive(Debug)]
+pub struct Lock {
+    _file: File,
+}
+
+/// Why the lock was not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockError {
+    /// Another run holds it.
+    Busy,
+    Failed(Failure),
+}
+
+/// Takes the run lock without waiting.
+pub fn lock(dirs: &Dirs) -> Result<Lock, LockError> {
+    std::fs::create_dir_all(&dirs.state).map_err(|_| LockError::Failed(Failure::Io))?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dirs.lock_file())
+        .map_err(|_| LockError::Failed(Failure::Io))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Lock { _file: file }),
+        Err(std::fs::TryLockError::WouldBlock) => Err(LockError::Busy),
+        Err(std::fs::TryLockError::Error(_)) => Err(LockError::Failed(Failure::Io)),
+    }
+}
+
+/// Replaces `path` with `bytes` through a rename, so a reader sees the old
+/// file or the new one and never half of either.
+fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+    let dir = path.parent().ok_or(Failure::Io)?;
+    std::fs::create_dir_all(dir).map_err(|_| Failure::Io)?;
+    let mut name = path.file_name().ok_or(Failure::Io)?.to_os_string();
+    name.push(".new");
+    let temporary = dir.join(name);
+    let result = (|| {
+        let mut file = File::create(&temporary)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    result.map_err(|_| Failure::Io)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_check_is_due_after_a_day_or_when_never_made() {
+        let day = CHECK_INTERVAL_SECS;
+        assert!(check_due(None, 1_000));
+        assert!(!check_due(Some(1_000), 1_000));
+        assert!(!check_due(Some(1_000), 1_000 + day - 1));
+        assert!(check_due(Some(1_000), 1_000 + day));
+        assert!(check_due(Some(5_000), 1_000));
+    }
+}

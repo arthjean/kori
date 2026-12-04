@@ -1,0 +1,43 @@
+[package]
+name = "kori-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Finds, verifies and installs Kori releases: the only Kori program that opens a network socket"
+build = "build.rs"
+
+[[bin]]
+name = "kori-update"
+path = "src/main.rs"
+
+# No workspace crate is linked. The window and the daemon each keep a
+# per-process network guarantee (`NoNetwork` in the window, `AF_UNIX` only for
+# `korid`), and they keep it because the network code lives in this binary and
+# nowhere they could reach it; `tests/dependency_graph.rs` holds both edges.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+# MIT OR Apache-2.0. Orders release versions the way the trusted comment states
+# them, prerelease tags included.
+semver = "1.0"
+# MIT, no dependency beyond the hashing it implements. Verifies the release
+# manifest's minisign signature offline against the keys compiled in from
+# packaging/keys, and refuses legacy (non-prehashed) signatures on request.
+minisign-verify = "0.2.5"
+# MIT OR Apache-2.0, as are the crates its HTTP/1.1 stack adds. Default
+# features off: they bring webpki-roots (CDLA-Permissive-2.0, a licence
+# deny.toml does not allow) and gzip, which a 282-byte manifest does not need.
+# `platform-verifier` takes the trust roots from the distribution's CA bundle,
+# which the distribution keeps current, rather than from a list frozen into the
+# binary. Rust 1.85, under the workspace's 1.90 floor.
+ureq = { version = "3.5", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+# Apache-2.0 OR ISC OR MIT. Named only to select the `ring` provider, which is
+# already in the graph through gpui, rather than aws-lc-rs, whose licences
+# deny.toml has never been asked to allow.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,127 @@
+// SPDX-FileCopyrightText: 2026 Arthur Jean
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The command line, parsed into the commands `kori-update` runs.
+//!
+//! Whether a command holds the run lock is declared here, once per command, by
+//! an exhaustive `match`: a new command does not compile until it states
+//! whether it touches the network or the install. The dispatcher takes the lock
+//! from that answer alone, so no command can forget to.
+
+use std::path::PathBuf;
+
+/// What the command line asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Invocation {
+    Version,
+    Help,
+    Run(Command),
+}
+
+/// A command that answers with one event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// Verify a release directory offline.
+    VerifyRelease(PathBuf),
+    /// Ask the feed for the latest signed release.
+    Check { if_due: bool },
+    /// Print the update settings.
+    ShowConfig,
+    /// Change the daily check setting.
+    SetConfig { auto_check: bool },
+}
+
+impl Command {
+    /// Whether this command reaches the network or changes the install, and
+    /// so runs only while it holds the run lock.
+    pub fn needs_lock(&self) -> bool {
+        match self {
+            Command::Check { .. } => true,
+            // Offline and limited to its own file, written by an atomic rename.
+            Command::VerifyRelease(_) | Command::ShowConfig | Command::SetConfig { .. } => false,
+        }
+    }
+
+    /// The arguments that parse back into this command.
+    #[cfg(test)]
+    pub fn arguments(&self) -> Vec<String> {
+        match self {
+            Command::VerifyRelease(dir) => {
+                vec!["verify-release".into(), dir.display().to_string()]
+            }
+            Command::Check { if_due: false } => vec!["check".into()],
+            Command::Check { if_due: true } => vec!["check".into(), "--if-due".into()],
+            Command::ShowConfig => vec!["config".into()],
+            Command::SetConfig { auto_check } => vec![
+                "config".into(),
+                "--auto-check".into(),
+                if *auto_check { "on" } else { "off" }.into(),
+            ],
+        }
+    }
+
+    /// One instance of every form of every command.
+    #[cfg(test)]
+    pub fn samples() -> Vec<Command> {
+        vec![
+            Command::VerifyRelease(PathBuf::from("/nonexistent")),
+            Command::Check { if_due: false },
+            Command::Check { if_due: true },
+            Command::ShowConfig,
+            Command::SetConfig { auto_check: true },
+            Command::SetConfig { auto_check: false },
+        ]
+    }
+}
+
+/// Parses the words after the program name, or `None` for a usage error.
+pub fn parse(words: &[&str]) -> Option<Invocation> {
+    let command = match words {
+        ["--version"] => return Some(Invocation::Version),
+        ["--help" | "-h"] => return Some(Invocation::Help),
+        ["verify-release", dir] => Command::VerifyRelease(PathBuf::from(dir)),
+        ["check"] => Command::Check { if_due: false },
+        ["check", "--if-due"] => Command::Check { if_due: true },
+        ["config"] => Command::ShowConfig,
+        ["config", "--auto-check", "on"] => Command::SetConfig { auto_check: true },
+        ["config", "--auto-check", "off"] => Command::SetConfig { auto_check: false },
+        _ => return None,
+    };
+    Some(Invocation::Run(command))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A distinct number per variant. The `match` is exhaustive, so a new
+    /// variant must be numbered here, and the test below then fails until
+    /// `samples` holds it: the lock test cannot silently skip a command.
+    fn variant(command: &Command) -> usize {
+        match command {
+            Command::VerifyRelease(_) => 0,
+            Command::Check { .. } => 1,
+            Command::ShowConfig => 2,
+            Command::SetConfig { .. } => 3,
+        }
+    }
+    const VARIANTS: usize = 4;
+
+    #[test]
+    fn the_samples_cover_every_command() {
+        let mut seen = [false; VARIANTS];
+        for command in Command::samples() {
+            seen[variant(&command)] = true;
+        }
+        assert!(seen.iter().all(|seen| *seen), "{seen:?}");
+    }
+
+    #[test]
+    fn every_sample_round_trips_through_the_parser() {
+        for command in Command::samples() {
+            let arguments = command.arguments();
+            let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+            assert_eq!(parse(&words), Some(Invocation::Run(command)));
+        }
+    }
+}
