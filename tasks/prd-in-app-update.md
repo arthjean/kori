@@ -11,7 +11,7 @@
 | 1.3 | 2026-12-04 | Arthur Jean | EP-001 implemented: proven criteria ticked; EP-001 DoD aligned with US-002 on a replayed release; `config` output stated as a JSON event; the lock criterion extended to `check`; `ring` deprecation, debug-only test keys and exit codes recorded |
 | 1.4 | 2026-12-04 | Arthur Jean | The run lock is declared per command by an exhaustive `match` and taken by the dispatcher, so the US-003 criterion covers every locking command, present and future; the publication becomes draft, verify what GitHub serves, then publish, so a rehearsal proves the US-004 publish criterion and every tag ends with a real-feed `check` |
 | 1.5 | 2026-12-04 | Arthur Jean | EP-001 certified by review: `check` compares versions by SemVer precedence (a signed `1.2.3+build` was offered to 1.2.3 as an update); three findings left open as decisions under Open Questions |
-| 1.6 | 2026-12-04 | Arthur Jean | EP-002 implemented: `status`, `download` and `apply` exist; the unit's `ExecStart` is quoted and `install.sh` refuses a prefix holding `"` or `\`; `KORI_UPDATE_ROOT` and two fault hooks are debug-only; the leftover sweep runs for commands that take the lock; `--package` is deferred to US-014; `apply` records its `from` before the switch; the Arch smoke criterion waits on a release run |
+| 1.6 | 2026-12-04 | Arthur Jean | EP-002 implemented: `status`, `download` and `apply` exist; the unit's `ExecStart` is quoted and `install.sh` refuses a prefix holding `"` or `\`; `KORI_UPDATE_ROOT` and two fault hooks are debug-only; the leftover sweep runs for commands that take the lock; `--package` is deferred to US-014; `apply` records its `from` before the switch; the Arch smoke assertions proven by a rehearsal |
 
 ## Problem Statement
 
@@ -382,8 +382,8 @@ A tarball install under `~/.local` downloads, verifies and stages a new version 
 - [x] Given a `PREFIX` containing a space, when `install.sh` runs and then `systemd-analyze --user verify` checks the unit, then it reports no error.
   - *A prefix holding `"` or `\` is refused before any write: systemd rejects those characters in a command path whatever the quoting ("Executable path contains special characters").*
 - [x] Given `~/.local/bin` made read-only before a second install of a newer version, when `install.sh` runs, then it exits non-zero and `current` still names the earlier version.
-- [ ] Given the release smoke job on Arch, when it installs the tarball, then it asserts the layout above.
-  - *The assertions are in `release.yml`'s `smoke-tarball` job. Not ticked: they run only in a release run or a `workflow_dispatch` rehearsal, and none has run since they were written.*
+- [x] Given the release smoke job on Arch, when it installs the tarball, then it asserts the layout above.
+  - *Proven on 2026-12-04 by the rehearsal [47379446783](https://github.com/arthjean/kori/actions/runs/47379446783) at `40a4bab`: `install.sh` printed "Installed Kori 0.1.1 under /github/home/.local", the `smoke-tarball` job's layout assertions passed, every other smoke job and the publish job passed, and the draft was deleted with no tag left. CI run [47379494696](https://github.com/arthjean/kori/actions/runs/47379494696) at the same commit passed all five jobs, `strace` and `systemd-analyze` tests included.*
 
 #### US-007: Detect the install method
 **Description:** As the window, I want `kori-update status` to say how this copy of Kori was installed and which route an update may take, so that the button never offers an action that cannot work.
