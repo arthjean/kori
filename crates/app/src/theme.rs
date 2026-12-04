@@ -275,6 +275,11 @@ pub mod color {
     /// the sidebar hover tint, which the Settings navigation also uses for the
     /// page that is open.
     pub const WASH_HOVER: f32 = 0.05;
+    /// A segmented switch: its track, and the indicator under the chosen tab.
+    /// coss ui's dark `bg-muted` and `bg-input`, white at 4% and 8%, taken
+    /// here as the same alpha of the text color every other wash uses.
+    pub const TAB_TRACK: f32 = 0.04;
+    pub const TAB_INDICATOR: f32 = 0.08;
     pub const WASH_SELECTED: f32 = 0.09;
     pub const MENU_HOVER: f32 = 0.06;
     pub const NAV_WASH: f32 = 0.10;
@@ -529,9 +534,23 @@ pub const CURVE_EDITOR_HEIGHT: Pixels = px(248.0);
 pub const METER_HEIGHT: Pixels = px(4.0);
 /// An icon that names a reading or a channel beside its label.
 pub const GLYPH_TILE_ICON: Pixels = px(16.0);
-/// A segmented switch: its height, and the inset its segments sit in.
-pub const SEGMENT_HEIGHT: Pixels = px(30.0);
-pub const SEGMENT_INSET: Pixels = px(3.0);
+/// A segmented switch, coss ui's Tabs at their default size: a 30-pixel tab
+/// in a track inset by 2, so the track stands 34, two above [`CONTROL_HEIGHT`]
+/// as coss sets its tabs beside a button, which keeps the inset indicator from
+/// looking pinched next to the controls around it.
+pub const SEGMENT_HEIGHT: Pixels = px(34.0);
+pub const SEGMENT_INSET: Pixels = px(2.0);
+/// Radius of a tab, and of the indicator under the chosen one.
+pub const SEGMENT_RADIUS: Pixels = px(8.0);
+/// Radius of the track: concentric with its tabs through the inset.
+pub const SEGMENT_TRACK_RADIUS: Pixels = px(10.0);
+/// Space between a tab's lead mark and its label: coss's `gap-1.5`.
+pub const SEGMENT_LEAD_GAP: Pixels = px(6.0);
+/// How long the indicator takes to slide to the tab just chosen: coss's
+/// `duration-200`, on the `ease-in-out` curve in [`SEGMENT_EASE`].
+pub const SEGMENT_SLIDE: std::time::Duration = std::time::Duration::from_millis(200);
+/// Control points of that curve, `cubic-bezier(0.4, 0, 0.2, 1)`.
+pub const SEGMENT_EASE: [f32; 4] = [0.4, 0.0, 0.2, 1.0];
 
 /// One block of the wordmark in the title band: five rows of 3 make it 15
 /// tall, and a whole number of logical pixels keeps every block edge on the
@@ -671,6 +690,26 @@ mod tests {
                 "TEXT_MUTED on {surface:?} washed at {alpha} is {ratio:.2}:1"
             );
         }
+    }
+
+    #[test]
+    fn every_tab_label_stays_legible_on_its_track_and_its_indicator() {
+        // A segmented switch sits on a card. Its idle tabs are muted text on
+        // the track; the chosen one is on the indicator, in the full text
+        // color, or muted when the write behind it is refused.
+        let track = washed(PANEL, TAB_TRACK);
+        let chosen = washed(track, TAB_INDICATOR);
+        for (ink, surface) in [(TEXT_MUTED, track), (TEXT, chosen), (TEXT_MUTED, chosen)] {
+            let ratio = ink.contrast(surface);
+            assert!(ratio >= TEXT_MIN, "{ink:?} on {surface:?} is {ratio:.2}:1");
+        }
+        assert!(chosen.luminance() > track.luminance());
+    }
+
+    #[test]
+    fn a_tab_track_is_concentric_with_its_tabs() {
+        assert_eq!(SEGMENT_TRACK_RADIUS, SEGMENT_RADIUS + SEGMENT_INSET);
+        assert_eq!(SEGMENT_HEIGHT, CONTROL_HEIGHT + px(2.0));
     }
 
     #[test]

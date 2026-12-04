@@ -33,7 +33,7 @@ use crate::theme::{
     text,
 };
 
-use super::segment::{segment, segmented};
+use super::segment::{SegmentTrack, segment, segmented};
 use super::tab::{COOLING_TAB_USE_CURVE, cooling_editor_tab, cooling_switch_tab};
 use super::write::WriteTarget;
 
@@ -383,7 +383,7 @@ impl Shell {
     }
 
     /// Pump or fan: which curve the plot shows.
-    fn curve_switch(&self, shown: Channel, cx: &mut Context<Self>) -> Div {
+    fn curve_switch(&self, shown: Channel, cx: &mut Context<Self>) -> SegmentTrack {
         let mut segments = Vec::new();
         for channel in [Channel::Pump, Channel::Fan] {
             let chosen = channel == shown;
@@ -410,7 +410,7 @@ impl Shell {
                 })),
             );
         }
-        segmented(segments)
+        segmented("curve-switch", segments)
     }
 
     /// The curve of one channel and the keys that edit it.

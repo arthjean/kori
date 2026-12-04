@@ -16,8 +16,8 @@
 //! would send.
 
 use gpui::{
-    AnyElement, BoxShadow, Div, Hsla, PathBuilder, Pixels, Point, SharedString, Stateful, Window,
-    canvas, div, point, prelude::*, px,
+    AnyElement, BoxShadow, Div, Hsla, PathBuilder, Pixels, Point, SharedString, Window, canvas,
+    div, point, prelude::*, px,
 };
 
 use kori_core::RGB_CONTROLLER;
@@ -37,7 +37,7 @@ use crate::theme::{
 use gpui::Context;
 
 use super::row::LightingRow;
-use super::segment::{segment, segmented};
+use super::segment::{Segment, segment, segmented};
 use super::swatch::{digits, hue_color, hue_of, hue_strip, palette_row};
 use super::tab::LightingTabs;
 use super::write::WriteTarget;
@@ -357,7 +357,7 @@ impl Shell {
                     .gap_x(space::MD)
                     .gap_y(space::SM)
                     .min_w_0()
-                    .child(segmented(targets))
+                    .child(segmented("lighting-target", targets))
                     .child(
                         div()
                             .min_w_0()
@@ -426,7 +426,7 @@ impl Shell {
         channel: Option<u8>,
         tab_index: isize,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Segment {
         let chosen = self.rows.lighting_focus() == channel;
         let (key, label, mark): (String, String, AnyElement) = match channel {
             Some(channel) => {
@@ -462,13 +462,13 @@ impl Shell {
                 )
             }
         };
-        segment(key, label, Some(mark), chosen, true, tab_index)
-            .gap(space::SM)
-            .on_click(cx.listener(move |shell, _, _, cx| {
+        segment(key, label, Some(mark), chosen, true, tab_index).on_click(cx.listener(
+            move |shell, _, _, cx| {
                 shell.interaction.dismiss();
                 shell.rows.focus_lighting(channel);
                 cx.notify();
-            }))
+            },
+        ))
     }
 
     /// The editor for the channel shown: its mode, then what that mode uses.
@@ -533,7 +533,7 @@ impl Shell {
             .gap(space::LG)
             .w_full()
             .min_w_0()
-            .child(field("Mode", segmented(mode_segments)));
+            .child(field("Mode", segmented("lighting-mode", mode_segments)));
 
         if editor.mode.uses_color() {
             let current = editor.color.clone();
@@ -613,7 +613,7 @@ impl Shell {
                     element
                 });
             }
-            form = form.child(field("Speed", segmented(speeds)));
+            form = form.child(field("Speed", segmented("lighting-speed", speeds)));
         }
         if editor.mode.uses_direction() {
             let mut directions = Vec::new();
@@ -634,7 +634,10 @@ impl Shell {
                     element
                 });
             }
-            form = form.child(field("Direction", segmented(directions)));
+            form = form.child(field(
+                "Direction",
+                segmented("lighting-direction", directions),
+            ));
         }
 
         // A pending program that cannot be built is the one refusal no control

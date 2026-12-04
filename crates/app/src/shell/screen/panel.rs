@@ -205,7 +205,7 @@ impl Shell {
 
         panel_surface()
             .gap(space::LG)
-            .child(field("Mode", segmented(modes)))
+            .child(field("Mode", segmented("lcd-mode", modes)))
             .child(
                 div()
                     .flex()
