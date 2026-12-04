@@ -34,6 +34,16 @@ with no display stack at all. The `.deb`, the `.rpm` and the AUR package also
 install `/usr/lib/kori/install-method`, holding `deb`, `rpm` or `aur`, which is
 how `kori-update` knows a package manager owns the files.
 
+The tarball also carries a `VERSION` file, which `install.sh` reads to name the
+directory it installs into. A tarball install is versioned: each release lives
+in `<prefix>/lib/kori/<version>/`, `<prefix>/lib/kori/current` is a relative
+link to one of them, and every stable path (`<prefix>/bin/kori*`, the desktop
+entry, the icon, the metainfo) is a relative link through `current`. One
+`rename(2)` of that link is how `kori-update apply` switches every file at once
+and keeps the previous version to go back to. `install.sh` turns an earlier
+flat install into this layout, and moves `current` last, so a failed install
+leaves the previous version live.
+
 The build runs on `ubuntu-22.04` so the binaries carry glibc 2.35, which is the
 oldest GitHub still hosts. That is the floor a user has to clear: Ubuntu 22.04,
 Debian 12, Fedora 37, and anything newer.

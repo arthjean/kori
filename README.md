@@ -41,7 +41,7 @@ sudo apt install ./kori_<version>-1_amd64.deb    # Debian, Ubuntu, Mint, Pop!_OS
 sudo dnf install ./kori-<version>-1.x86_64.rpm   # Fedora, RHEL, openSUSE, Mageia
 ```
 
-Arch and everything else: unpack `kori-<version>-x86_64-linux.tar.gz` and run `./install.sh`, which needs no root and installs under `~/.local`. The AUR recipe is written and lives in [`packaging/aur/`](./packaging/aur/), but the package is not published yet, and naming one you cannot install would be worse than offering one route less.
+Arch and everything else: unpack `kori-<version>-x86_64-linux.tar.gz` and run `./install.sh`, which needs no root and installs under `~/.local`, each version in its own directory under `~/.local/lib/kori/` so `kori-update` can later switch to a new one in a single step. The AUR recipe is written and lives in [`packaging/aur/`](./packaging/aur/), but the package is not published yet, and naming one you cannot install would be worse than offering one route less.
 
 ### 2. Join the hardware group
 

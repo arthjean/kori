@@ -417,17 +417,29 @@ jobs:
           ./install.sh
 
       - name: Assert the installer wrote a working install
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -eu
-          test -x "$HOME/.local/bin/kori"
-          test -x "$HOME/.local/bin/korid"
-          test -x "$HOME/.local/bin/korictl"
-          test -x "$HOME/.local/bin/kori-update"
-          test -f "$HOME/.local/share/applications/kori.desktop"
-          test -f "$HOME/.local/share/icons/hicolor/scalable/apps/kori.svg"
-          # The unit is written against the prefix the run installed into, not
-          # against one guessed when the tarball was built.
-          grep -q "^ExecStart=$HOME/.local/bin/korid$" \
+          # The versioned layout kori-update switches atomically: each
+          # version in its own directory, `current` a relative link to it, and
+          # every stable path a relative link through `current`.
+          lib=$HOME/.local/lib/kori
+          for binary in kori korid korictl kori-update; do
+            test -x "$lib/$VERSION/bin/$binary"
+            test "$(readlink "$HOME/.local/bin/$binary")" = "../lib/kori/current/bin/$binary"
+            test -x "$HOME/.local/bin/$binary"
+          done
+          test "$(readlink "$lib/current")" = "$VERSION"
+          for path in share/applications/kori.desktop \
+            share/icons/hicolor/scalable/apps/kori.svg \
+            share/metainfo/io.github.arthjean.kori.metainfo.xml; do
+            readlink "$HOME/.local/$path" | grep -q '/lib/kori/current/'
+            test -f "$HOME/.local/$path"
+          done
+          # The unit is written against the stable path the run installed,
+          # not against one guessed when the tarball was built.
+          grep -qx "ExecStart=\"$HOME/.local/bin/korid\"" \
             "$HOME/.config/systemd/user/korid.service"
           if ldd "$HOME/.local/bin/kori" | grep 'not found'; then
             echo "the interface is missing a library the PKGBUILD does not declare" >&2

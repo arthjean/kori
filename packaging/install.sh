@@ -19,23 +19,101 @@ prefix=${PREFIX:-$HOME/.local}
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 cd "$here"
 
-install -Dm0755 bin/kori "$prefix/bin/kori"
-install -Dm0755 bin/korid "$prefix/bin/korid"
-install -Dm0755 bin/korictl "$prefix/bin/korictl"
-install -Dm0755 bin/kori-update "$prefix/bin/kori-update"
+# Each version lives in its own directory, and every stable path reaches it
+# through one symlink, lib/kori/current. An update then switches every file at
+# once with a single rename(2) of that link, and the previous version stays on
+# disk to go back to. kori-update relies on this layout; it is described in
+# crates/update/src/install.rs.
+version=$(cat VERSION)
+case $version in
+    '' | *[!0-9A-Za-z.+-]*)
+        echo "install: VERSION holds no version" >&2
+        exit 1
+        ;;
+esac
+lib=$prefix/lib/kori
 
-install -Dm0644 share/applications/kori.desktop "$prefix/share/applications/kori.desktop"
-install -Dm0644 share/icons/hicolor/scalable/apps/kori.svg \
-    "$prefix/share/icons/hicolor/scalable/apps/kori.svg"
-install -Dm0644 share/metainfo/io.github.arthjean.kori.metainfo.xml \
-    "$prefix/share/metainfo/io.github.arthjean.kori.metainfo.xml"
+# Checked before anything is written. systemd refuses a command path holding a
+# double quote or a backslash (`systemd-analyze verify` calls them special
+# characters), and a relative prefix would put the unit's ExecStart nowhere.
+case $prefix in
+    /*) ;;
+    *)
+        echo "install: PREFIX must be an absolute path, not $prefix" >&2
+        exit 1
+        ;;
+esac
+case $prefix in
+    *[\"\\]* | *"
+"*)
+        echo "install: systemd cannot start a daemon from a path holding \", \\ or a newline: $prefix" >&2
+        exit 1
+        ;;
+esac
+
+# The files every version ships, relative to its directory and to the prefix.
+binaries="kori korid korictl kori-update"
+shared="share/applications/kori.desktop
+share/icons/hicolor/scalable/apps/kori.svg
+share/metainfo/io.github.arthjean.kori.metainfo.xml"
+
+# Copied under a temporary name and renamed into place, so a version directory
+# is either complete or absent. Reinstalling the version already there keeps it:
+# its bytes are the same release.
+if [ ! -d "$lib/$version" ]; then
+    rm -rf "$lib/$version.staging"
+    mkdir -p "$lib/$version.staging"
+    for entry in bin lib share LICENSE README.md VERSION install.sh; do
+        cp -R "$entry" "$lib/$version.staging/"
+    done
+    mv "$lib/$version.staging" "$lib/$version"
+fi
+
+# Replaces $2 with a symlink to $1 through a rename in the same directory, so a
+# flat file from an earlier install, or an older link, is never missing for an
+# instant. Fails when the directory cannot be written, before `current` moves.
+link() {
+    mkdir -p "$(dirname "$2")"
+    rm -f "$2.kori-new"
+    ln -s "$1" "$2.kori-new"
+    mv -fT "$2.kori-new" "$2"
+}
+
+# ../lib/kori/current/<path>, climbed up from the directory <path> sits in.
+through_current() {
+    up=
+    rest=$(dirname "$1")
+    while [ "$rest" != . ]; do
+        up=../$up
+        rest=$(dirname "$rest")
+    done
+    printf '%slib/kori/current/%s' "$up" "$1"
+}
+
+for binary in $binaries; do
+    link "$(through_current "bin/$binary")" "$prefix/bin/$binary"
+done
+printf '%s\n' "$shared" | while IFS= read -r path; do
+    link "$(through_current "$path")" "$prefix/$path"
+done
 
 # systemd takes an absolute path in ExecStart, so the unit is written against
-# the prefix this run installed into rather than shipped with one guessed.
+# the stable path this run installed, not against one guessed when the tarball
+# was built. The path is quoted, because systemd splits ExecStart on spaces, and
+# % is doubled so it is not read as a specifier. $ is left alone: systemd
+# substitutes variables in arguments, never in the command path.
 unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/korid.service
 mkdir -p "$(dirname "$unit")"
-sed "s|^ExecStart=.*|ExecStart=$prefix/bin/korid|" lib/systemd/user/korid.service >"$unit"
-chmod 0644 "$unit"
+exec_start=$(printf '%s' "$prefix/bin/korid" | sed 's/%/%%/g')
+# Escaped once more for the replacement side of the sed below, which reads \,
+# & and its own delimiter.
+exec_start=$(printf '%s' "$exec_start" | sed 's/[\\&|]/\\&/g')
+sed "s|^ExecStart=.*|ExecStart=\"$exec_start\"|" "$lib/$version/lib/systemd/user/korid.service" >"$unit.kori-new"
+chmod 0644 "$unit.kori-new"
+mv -f "$unit.kori-new" "$unit"
+
+# Last, once every other write has succeeded: the switch itself.
+link "$version" "$lib/current"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q "$prefix/share/applications" || true
@@ -44,17 +122,19 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
     gtk-update-icon-cache -qtf "$prefix/share/icons/hicolor" || true
 fi
 
+rules=$lib/$version/lib/udev/rules.d/70-kori.rules
+
 cat <<EOF
 
-Installed under $prefix. Three steps are left.
+Installed Kori $version under $prefix. Three steps are left.
 
 1. The udev rule, which grants access to exactly two devices, 1e71:300e and
-   1e71:2021, and to nothing else. Read $here/lib/udev/rules.d/70-kori.rules
+   1e71:2021, and to nothing else. Read $rules
    before running this:
 
-       sudo groupadd --system kori
+       sudo groupadd --force --system kori
        sudo usermod --append --groups kori "\$USER"
-       sudo install -m 0644 $here/lib/udev/rules.d/70-kori.rules /etc/udev/rules.d/
+       sudo install -m 0644 '$rules' /etc/udev/rules.d/
        sudo udevadm control --reload
        sudo udevadm trigger --action=change --subsystem-match=hwmon
 

@@ -120,6 +120,8 @@ install -Dm0644 "$metainfo" "$tree/share/metainfo/io.github.arthjean.kori.metain
 install -Dm0644 LICENSE "$tree/LICENSE"
 install -Dm0644 README.md "$tree/README.md"
 install -Dm0755 packaging/install.sh "$tree/install.sh"
+# Read by install.sh to name the version directory it installs into.
+printf '%s\n' "$version" >"$tree/VERSION"
 
 # Same bytes for the same input: a fixed member order, no ownership from the
 # build host, and an mtime taken from the commit being released rather than from
