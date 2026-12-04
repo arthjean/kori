@@ -319,17 +319,18 @@ The window's state is derived only from these events (US-015). Every event line 
 **Dependencies:** Blocked by US-001
 
 **Acceptance Criteria:**
-- [ ] Given a release run, when it fetches minisign, then it checks the download against a pinned SHA-256, as it already does for nfpm (`release.yml:132-138`).
-- [ ] Given tag `v1.2.3`, when the build job runs, then `dist/RELEASE-NOTES.md` holds the `## 1.2.3` section of `CHANGELOG.md`.
-- [ ] Given the same run, when `SHA256SUMS` is written, then it lists `RELEASE-NOTES.md`.
-- [ ] Given `SHA256SUMS`, when signed, then `SHA256SUMS.minisig`'s trusted comment is `kori 1.2.3`.
-- [ ] Given the signed files, when the job continues, then it runs `kori-update verify-release dist/`.
-- [ ] Given `verify-release` refuses, when it exits, then the job fails before the publish step.
+- [x] Given a release run, when it fetches minisign, then it checks the download against a pinned SHA-256, as it already does for nfpm (`release.yml:132-138`).
+- [x] Given tag `v1.2.3`, when the build job runs, then `dist/RELEASE-NOTES.md` holds the `## 1.2.3` section of `CHANGELOG.md`.
+- [x] Given the same run, when `SHA256SUMS` is written, then it lists `RELEASE-NOTES.md`.
+- [x] Given `SHA256SUMS`, when signed, then `SHA256SUMS.minisig`'s trusted comment is `kori 1.2.3`.
+- [x] Given the signed files, when the job continues, then it runs `kori-update verify-release dist/`.
+- [x] Given `verify-release` refuses, when it exits, then the job fails before the publish step.
+  - *The step compares the answer under `set -eu`, and `publish` needs `build`. The same script, replayed locally on a manifest signed by a throwaway key, got `unknown_key` and exited 1.*
 - [x] Given the `MINISIGN_SECRET_KEY` secret absent, when a tag build runs, then the job fails before the publish step.
   - *Proven on 2026-12-04 by run [47359233959](https://github.com/arthjean/kori/actions/runs/47359233959), a `workflow_dispatch` at `2ae1ba4` with no secret set: `build` failed at "Check the signing key is configured", before compiling, and `publish` was skipped. The step has no event condition, so a tag takes it identically.*
-- [ ] Given the publish job, on a tag or a rehearsal, when it runs, then the draft release carries exactly the files `SHA256SUMS` lists (`RELEASE-NOTES.md` included) plus `SHA256SUMS` and `SHA256SUMS.minisig`, and the `kori-update` extracted from the served tarball answers `verified` for the files GitHub serves.
+- [x] Given the publish job, on a tag or a rehearsal, when it runs, then the draft release carries exactly the files `SHA256SUMS` lists (`RELEASE-NOTES.md` included) plus `SHA256SUMS` and `SHA256SUMS.minisig`, and the `kori-update` extracted from the served tarball answers `verified` for the files GitHub serves.
 
-*Status 2026-12-04: implemented in `release.yml` and rehearsed locally with the same commands and a throwaway key (pinned minisign, notes extracted, `SHA256SUMS` listing them, comment `kori 0.1.1`, `verify-release` answering `unknown_key` and the step failing). The draft flow was replayed locally with copies standing for `gh` (file set, digests, the binary extracted from the tarball refusing a throwaway signature, an extra file detected). No box is ticked until a `workflow_dispatch` run with `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD` set proves them on GitHub. The real-feed `check` that ends every tag run is a guard each release passes, recorded under Technical Decisions rather than as a criterion, since no rehearsal can make a release public. The public key is `packaging/keys/kori-release.pub` (key ID `13AAA66452082795`).*
+*Proven on 2026-12-04 by the rehearsal [47360956117](https://github.com/arthjean/kori/actions/runs/47360956117) at `034a783`, with both secrets set: minisign and nfpm passed their pinned digests, `SHA256SUMS` lists `RELEASE-NOTES.md`, the build job's `verify-release` answered `{"schema":1,"event":"verified","version":"0.1.1"}` (so the trusted comment is exactly `kori 0.1.1`), the draft `rehearsal-47360956117-1` was downloaded back with the exact file set and digests, the `kori-update` from the served tarball answered `verified`, and the draft was deleted with no tag left behind. The public key is `packaging/keys/kori-release.pub` (key ID `13AAA66452082795`). The real-feed `check` that ends every tag run is a guard each release passes, recorded under Technical Decisions.*
 
 #### US-005: Ship `kori-update` in every package
 **Description:** As the maintainer, I want `kori-update` in the tarball, `.deb`, `.rpm` and AUR package, with an install-method marker in each system package, so that the window can find and identify its updater on every supported install.
@@ -345,8 +346,8 @@ The window's state is derived only from these events (US-015). Every event line 
 - [x] Given `packaging/aur/PKGBUILD`, when built, then the package installs `/usr/bin/kori-update` and `/usr/lib/kori/install-method` containing `aur`.
   - *Proven by running the PKGBUILD's `package()` against the staged tarball tree; `makepkg` itself needs Arch and a published tarball.*
 - [x] Given `kori-update` linking a shared library absent from `packaging/linked-libraries.txt`, when `packaging/check-linked-libraries.sh` runs, then it fails.
-- [ ] Given the release smoke jobs on Ubuntu, Debian, Fedora and openSUSE, when they assert what the package left behind, then they also assert `/usr/bin/kori-update` and the marker.
-  - *Written in `release.yml`; proven by the first green `workflow_dispatch` run, which now needs the two minisign secrets from US-004.*
+- [x] Given the release smoke jobs on Ubuntu, Debian, Fedora and openSUSE, when they assert what the package left behind, then they also assert `/usr/bin/kori-update` and the marker.
+  - *Proven by [47360956117](https://github.com/arthjean/kori/actions/runs/47360956117): the deb jobs on Ubuntu 22.04 and Debian 12 and the rpm jobs on Fedora 41 and openSUSE Tumbleweed each asserted `/usr/bin/kori-update`, the marker, resolved libraries and `kori-update --version`; Arch asserted the tarball install.*
 - [x] Given the workspace, when a test walks `cargo metadata`, then neither `kori-app` nor `kori-daemon` has `kori-update` or `ureq` among its normal dependencies.
 
 ---
