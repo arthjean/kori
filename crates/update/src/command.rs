@@ -29,6 +29,12 @@ pub enum Command {
     ShowConfig,
     /// Change the daily check setting.
     SetConfig { auto_check: bool },
+    /// Say how this copy was installed and which route an update may take.
+    Status,
+    /// Download, verify and stage the latest release beside the live one.
+    Download,
+    /// Switch a tarball install to a staged version.
+    Apply(semver::Version),
 }
 
 impl Command {
@@ -36,9 +42,13 @@ impl Command {
     /// so runs only while it holds the run lock.
     pub fn needs_lock(&self) -> bool {
         match self {
-            Command::Check { .. } => true,
-            // Offline and limited to its own file, written by an atomic rename.
-            Command::VerifyRelease(_) | Command::ShowConfig | Command::SetConfig { .. } => false,
+            Command::Check { .. } | Command::Download | Command::Apply(_) => true,
+            // Offline and limited to its own file, written by an atomic rename;
+            // or, for `status`, reading only.
+            Command::VerifyRelease(_)
+            | Command::ShowConfig
+            | Command::SetConfig { .. }
+            | Command::Status => false,
         }
     }
 
@@ -57,6 +67,9 @@ impl Command {
                 "--auto-check".into(),
                 if *auto_check { "on" } else { "off" }.into(),
             ],
+            Command::Status => vec!["status".into()],
+            Command::Download => vec!["download".into()],
+            Command::Apply(version) => vec!["apply".into(), version.to_string()],
         }
     }
 
@@ -70,6 +83,9 @@ impl Command {
             Command::ShowConfig,
             Command::SetConfig { auto_check: true },
             Command::SetConfig { auto_check: false },
+            Command::Status,
+            Command::Download,
+            Command::Apply(semver::Version::new(99, 0, 0)),
         ]
     }
 }
@@ -85,6 +101,10 @@ pub fn parse(words: &[&str]) -> Option<Invocation> {
         ["config"] => Command::ShowConfig,
         ["config", "--auto-check", "on"] => Command::SetConfig { auto_check: true },
         ["config", "--auto-check", "off"] => Command::SetConfig { auto_check: false },
+        ["status"] => Command::Status,
+        ["download"] => Command::Download,
+        // A version, never a path: it names a directory under lib/kori.
+        ["apply", version] => Command::Apply(semver::Version::parse(version).ok()?),
         _ => return None,
     };
     Some(Invocation::Run(command))
@@ -103,9 +123,12 @@ mod tests {
             Command::Check { .. } => 1,
             Command::ShowConfig => 2,
             Command::SetConfig { .. } => 3,
+            Command::Status => 4,
+            Command::Download => 5,
+            Command::Apply(_) => 6,
         }
     }
-    const VARIANTS: usize = 4;
+    const VARIANTS: usize = 7;
 
     #[test]
     fn the_samples_cover_every_command() {
@@ -122,6 +145,13 @@ mod tests {
             let arguments = command.arguments();
             let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
             assert_eq!(parse(&words), Some(Invocation::Run(command)));
+        }
+    }
+
+    #[test]
+    fn apply_takes_a_version_and_nothing_else() {
+        for bad in ["../1.2.3", "1.2", "v1.2.3", "current", ""] {
+            assert_eq!(parse(&["apply", bad]), None, "{bad}");
         }
     }
 }

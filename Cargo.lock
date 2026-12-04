@@ -3225,11 +3225,15 @@ dependencies = [
 name = "kori-update"
 version = "0.1.1"
 dependencies = [
+ "flate2",
  "minisign-verify",
+ "ring",
+ "rustix 1.1.6",
  "rustls",
  "semver",
  "serde",
  "serde_json",
+ "tar",
  "toml 1.1.6+spec-1.1.0",
  "ureq",
 ]
@@ -5867,6 +5871,16 @@ dependencies = [
  "core-foundation-sys",
  "libc",
  "objc",
+]
+
+[[package]]
+name = "tar"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+dependencies = [
+ "filetime",
+ "libc",
 ]
 
 [[package]]

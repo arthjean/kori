@@ -9,13 +9,13 @@
 //! hook to inspect a hop before it is requested: every `Location` is checked
 //! against the allowlist first, and a refused one is never requested.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ureq::http::Uri;
+use ureq::http::{Response, Uri};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-use ureq::{Agent, Error as HttpError};
+use ureq::{Agent, Body, Error as HttpError};
 
 use crate::event::{Failure, Refusal};
 use crate::manifest::MAX_MANIFEST_BYTES;
@@ -36,6 +36,12 @@ pub const MAX_REDIRECTS: usize = 5;
 
 /// The time budget of a whole check, every request and redirect included.
 pub const CHECK_BUDGET: Duration = Duration::from_secs(30);
+
+/// The time budget of a whole download, manifest included. Not measured: a
+/// 64 MiB artifact, the cap, arrives in it at about 75 kB/s, so only a link
+/// too slow to be usable runs out, and a stalled one does not hold the run
+/// lock for ever.
+pub const DOWNLOAD_BUDGET: Duration = Duration::from_secs(15 * 60);
 
 /// Points the feed at a loopback server, for tests and for trying a release
 /// before it is published. Any other host is ignored with a warning: the
@@ -193,6 +199,58 @@ impl Client {
     /// Fetches one asset, following allowed redirects, capped at the manifest
     /// size.
     pub fn fetch(&self, feed: &Feed, asset: &str) -> Result<Vec<u8>, FetchError> {
+        let mut response = self.open(feed, asset)?;
+        response
+            .body_mut()
+            .with_config()
+            .limit(MAX_MANIFEST_BYTES)
+            .read_to_vec()
+            .map_err(map_error)
+    }
+
+    /// Streams one asset into `sink`, chunk by chunk, together with the length
+    /// the server announced. More than `cap` bytes, announced or received,
+    /// stops the stream before the excess reaches `sink`.
+    pub fn download(
+        &self,
+        feed: &Feed,
+        asset: &str,
+        cap: u64,
+        sink: &mut Sink<'_>,
+    ) -> Result<(), DownloadError> {
+        let mut response = self.open(feed, asset).map_err(DownloadError::Fetch)?;
+        let length = response.body().content_length();
+        if length.is_some_and(|length| length > cap) {
+            return Err(DownloadError::TooLarge);
+        }
+        let mut reader = response.body_mut().as_reader();
+        let mut buffer = vec![0; 64 * 1024];
+        let mut received: u64 = 0;
+        loop {
+            let read = match reader.read(&mut buffer) {
+                Ok(0) => return Ok(()),
+                Ok(read) => read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    let reason = if error.kind() == std::io::ErrorKind::TimedOut {
+                        Failure::Timeout
+                    } else {
+                        Failure::Network
+                    };
+                    return Err(DownloadError::Fetch(FetchError::Failed(reason)));
+                }
+            };
+            received += read as u64;
+            if received > cap {
+                return Err(DownloadError::TooLarge);
+            }
+            sink(&buffer[..read], length).map_err(DownloadError::Sink)?;
+        }
+    }
+
+    /// Requests one asset and follows allowed redirects up to the response
+    /// that carries it.
+    fn open(&self, feed: &Feed, asset: &str) -> Result<Response<Body>, FetchError> {
         let mut url: Uri = feed
             .url(asset)
             .parse()
@@ -202,7 +260,7 @@ impl Client {
             if remaining.is_zero() {
                 return Err(FetchError::Failed(Failure::Timeout));
             }
-            let mut response = self
+            let response = self
                 .agent
                 .get(&url)
                 .config()
@@ -212,14 +270,7 @@ impl Client {
                 .map_err(map_error)?;
             let status = response.status().as_u16();
             match status {
-                200 => {
-                    return response
-                        .body_mut()
-                        .with_config()
-                        .limit(MAX_MANIFEST_BYTES)
-                        .read_to_vec()
-                        .map_err(map_error);
-                }
+                200 => return Ok(response),
                 404 => return Err(FetchError::NotFound),
                 301 | 302 | 303 | 307 | 308 => {
                     if hop == MAX_REDIRECTS {
@@ -242,6 +293,19 @@ impl Client {
         }
         Err(FetchError::Failed(Failure::TooManyRedirects))
     }
+}
+
+/// Receives a download chunk by chunk, with the length the server announced.
+pub type Sink<'a> = dyn FnMut(&[u8], Option<u64>) -> std::io::Result<()> + 'a;
+
+/// Why a download stopped.
+#[derive(Debug)]
+pub enum DownloadError {
+    Fetch(FetchError),
+    /// More bytes than the cap.
+    TooLarge,
+    /// The sink refused a chunk, the disk being full for instance.
+    Sink(std::io::Error),
 }
 
 /// A `Location` made absolute: as is when it names a scheme, against the

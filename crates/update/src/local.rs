@@ -27,6 +27,10 @@ pub const CHECK_INTERVAL_SECS: u64 = 24 * 60 * 60;
 pub struct Dirs {
     pub config: PathBuf,
     pub state: PathBuf,
+    /// Where downloads stream to before they are verified.
+    pub cache: PathBuf,
+    /// The operator's systemd user units, `korid.service` among them.
+    pub units: PathBuf,
 }
 
 impl Dirs {
@@ -45,9 +49,12 @@ impl Dirs {
                     .ok_or(Failure::NoHome),
             }
         };
+        let config = base("XDG_CONFIG_HOME", ".config")?;
         Ok(Self {
-            config: base("XDG_CONFIG_HOME", ".config")?.join("kori"),
+            units: config.join("systemd/user"),
+            config: config.join("kori"),
             state: base("XDG_STATE_HOME", ".local/state")?.join("kori"),
+            cache: base("XDG_CACHE_HOME", ".cache")?.join("kori"),
         })
     }
 
@@ -61,6 +68,16 @@ impl Dirs {
 
     pub fn lock_file(&self) -> PathBuf {
         self.state.join("update.lock")
+    }
+
+    /// Where `download` streams the files of one version.
+    pub fn downloads(&self, version: &str) -> PathBuf {
+        self.cache.join("updates").join(version)
+    }
+
+    /// The installed user unit.
+    pub fn unit_file(&self) -> PathBuf {
+        self.units.join("korid.service")
     }
 }
 
@@ -117,7 +134,57 @@ pub fn last_check(dirs: &Dirs) -> Option<u64> {
 pub fn record_check(dirs: &Dirs, at: u64) -> Result<(), Failure> {
     let mut state = read_state(dirs);
     state.insert("last_check_at".to_owned(), at.into());
-    let bytes = serde_json::to_vec_pretty(&state).map_err(|_| Failure::Io)?;
+    write_state(dirs, &state)
+}
+
+/// What one `apply` switched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    pub from: String,
+    pub to: String,
+    pub at: u64,
+    pub unit_changed: bool,
+}
+
+/// Records a switch about to happen, before `current` moves: a run killed
+/// right after the rename still leaves the version it came from on disk,
+/// which is what a rollback goes back to. `applied_at` is removed until the
+/// switch completes.
+pub fn record_switch_intent(dirs: &Dirs, from: &str, to: &str) -> Result<(), Failure> {
+    let mut state = read_state(dirs);
+    state.remove("outcome");
+    state.remove("applied_at");
+    state.insert("from".to_owned(), from.into());
+    state.insert("to".to_owned(), to.into());
+    write_state(dirs, &state)
+}
+
+/// The `from` recorded for the last switch to `to`, completed or not.
+pub fn recorded_from(dirs: &Dirs, to: &str) -> Option<String> {
+    let state = read_state(dirs);
+    if state.get("to")?.as_str()? != to {
+        return None;
+    }
+    state.get("from")?.as_str().map(str::to_owned)
+}
+
+/// Records a completed switch. An `outcome` left by an earlier update is
+/// dropped: it described a switch this one replaces.
+pub fn record_apply(dirs: &Dirs, applied: &Applied) -> Result<(), Failure> {
+    let mut state = read_state(dirs);
+    state.remove("outcome");
+    state.insert("from".to_owned(), applied.from.clone().into());
+    state.insert("to".to_owned(), applied.to.clone().into());
+    state.insert("applied_at".to_owned(), applied.at.into());
+    state.insert("unit_changed".to_owned(), applied.unit_changed.into());
+    write_state(dirs, &state)
+}
+
+fn write_state(
+    dirs: &Dirs,
+    state: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), Failure> {
+    let bytes = serde_json::to_vec_pretty(state).map_err(|_| Failure::Io)?;
     write_atomically(&dirs.state_file(), &bytes)
 }
 
@@ -164,7 +231,7 @@ pub fn lock(dirs: &Dirs) -> Result<Lock, LockError> {
 
 /// Replaces `path` with `bytes` through a rename, so a reader sees the old
 /// file or the new one and never half of either.
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     let dir = path.parent().ok_or(Failure::Io)?;
     std::fs::create_dir_all(dir).map_err(|_| Failure::Io)?;
     let mut name = path.file_name().ok_or(Failure::Io)?.to_os_string();

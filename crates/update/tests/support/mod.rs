@@ -27,6 +27,62 @@ pub fn key(name: &str) -> PathBuf {
     fixtures().join("keys").join(format!("{name}.pub"))
 }
 
+/// An unpacked release tarball in the layout `packaging/stage.sh` writes,
+/// whose programs are scripts printing `<name> <version>`, except
+/// `kori-update` when `updater` names a binary to copy in.
+pub fn tarball_tree(tree: &Path, version: &str, updater: Option<&Path>) {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let write = |path: &str, bytes: &[u8], mode: u32| {
+        let path = tree.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for binary in ["kori", "korid", "korictl", "kori-update"] {
+        write(
+            &format!("bin/{binary}"),
+            format!("#!/bin/sh\necho '{binary} {version}'\n").as_bytes(),
+            0o755,
+        );
+    }
+    if let Some(updater) = updater {
+        write("bin/kori-update", &std::fs::read(updater).unwrap(), 0o755);
+    }
+    for (source, target) in [
+        (
+            "packaging/systemd/korid.service",
+            "lib/systemd/user/korid.service",
+        ),
+        (
+            "packaging/udev/70-kori.rules",
+            "lib/udev/rules.d/70-kori.rules",
+        ),
+        (
+            "packaging/desktop/kori.desktop",
+            "share/applications/kori.desktop",
+        ),
+        (
+            "packaging/icons/kori.svg",
+            "share/icons/hicolor/scalable/apps/kori.svg",
+        ),
+        (
+            "packaging/desktop/io.github.arthjean.kori.metainfo.xml",
+            "share/metainfo/io.github.arthjean.kori.metainfo.xml",
+        ),
+        ("LICENSE", "LICENSE"),
+        ("README.md", "README.md"),
+    ] {
+        write(target, &std::fs::read(repo.join(source)).unwrap(), 0o644);
+    }
+    write(
+        "install.sh",
+        &std::fs::read(repo.join("packaging/install.sh")).unwrap(),
+        0o755,
+    );
+    write("VERSION", format!("{version}\n").as_bytes(), 0o644);
+}
+
 /// A scratch home directory, removed when dropped.
 pub struct Sandbox {
     pub root: PathBuf,
@@ -58,10 +114,35 @@ impl Sandbox {
         self.root.join("state/kori")
     }
 
-    /// `kori-update` with this home and nothing inherited that could reach
-    /// past it: no proxy, no feed override, no real XDG directory.
+    /// What `/` is to the `kori-update` this sandbox runs.
+    pub fn system_root(&self) -> PathBuf {
+        self.root.join("system")
+    }
+
+    /// `~/.local`, the default prefix.
+    pub fn prefix(&self) -> PathBuf {
+        self.root.join(".local")
+    }
+
+    pub fn unit_file(&self) -> PathBuf {
+        self.root.join("config/systemd/user/korid.service")
+    }
+
+    /// The state file, parsed.
+    pub fn state(&self) -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(self.state_dir().join("update.json")).unwrap())
+            .unwrap()
+    }
+
+    /// This build's `kori-update` with this home and nothing inherited that
+    /// could reach past it: no proxy, no feed override, no real XDG directory.
     pub fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_kori-update"));
+        self.command_for(Path::new(env!("CARGO_BIN_EXE_kori-update")))
+    }
+
+    /// `program` run the way `command` runs this build's binary.
+    pub fn command_for(&self, program: &Path) -> Command {
+        let mut command = Command::new(program);
         command.env_clear();
         if let Some(path) = std::env::var_os("PATH") {
             command.env("PATH", path);
@@ -70,6 +151,10 @@ impl Sandbox {
             .env("HOME", &self.root)
             .env("XDG_CONFIG_HOME", self.root.join("config"))
             .env("XDG_STATE_HOME", self.root.join("state"))
+            .env("XDG_CACHE_HOME", self.root.join("cache"))
+            // Detection reads /usr and /etc under this tree, never the
+            // machine's own.
+            .env("KORI_UPDATE_ROOT", self.system_root())
             .env(
                 "KORI_UPDATE_TEST_PUBKEYS",
                 std::env::join_paths(&self.keys).unwrap(),
@@ -77,8 +162,61 @@ impl Sandbox {
         command
     }
 
+    /// The stable `kori-update` of the default prefix, as the window runs it.
+    pub fn stable(&self) -> Command {
+        self.command_for(&self.prefix().join("bin/kori-update"))
+    }
+
+    /// Runs `packaging/install.sh` from an unpacked tarball tree, with this
+    /// sandbox as the home directory.
+    pub fn install_sh(&self, tree: &Path, prefix: Option<&Path>) -> Output {
+        let mut command = Command::new(tree.join("install.sh"));
+        command.env_clear();
+        if let Some(path) = std::env::var_os("PATH") {
+            command.env("PATH", path);
+        }
+        command
+            .env("HOME", &self.root)
+            .env("XDG_CONFIG_HOME", self.root.join("config"));
+        if let Some(prefix) = prefix {
+            command.env("PREFIX", prefix);
+        }
+        command.output_retry().unwrap()
+    }
+
+    /// Unpacks a release tree for `version` under this sandbox and returns
+    /// it. `updater` replaces the scripted `kori-update`.
+    pub fn tree(&self, version: &str, updater: Option<&Path>) -> PathBuf {
+        let tree = self
+            .root
+            .join(format!("unpacked/kori-{version}-x86_64-linux"));
+        tarball_tree(&tree, version, updater);
+        tree
+    }
+
+    /// A version-`version` install made by `install.sh`, whose `kori-update`
+    /// is this build's.
+    pub fn install_version(&self, version: &str) {
+        let tree = self.tree(version, Some(Path::new(env!("CARGO_BIN_EXE_kori-update"))));
+        let output = self.install_sh(&tree, None);
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    /// What `<prefix>/bin/kori --version` prints, trimmed, or why it could not.
+    pub fn kori_version(&self) -> String {
+        match Command::new(self.prefix().join("bin/kori"))
+            .arg("--version")
+            .output_retry()
+        {
+            Ok(output) if output.status.success() => {
+                String::from_utf8(output.stdout).unwrap().trim().to_owned()
+            }
+            other => format!("broken: {other:?}"),
+        }
+    }
+
     pub fn run(&self, arguments: &[&str]) -> Run {
-        Run::from(self.command().args(arguments).output().unwrap())
+        Run::from(self.command().args(arguments).output_retry().unwrap())
     }
 
     pub fn run_against(&self, feed: &Server, arguments: &[&str]) -> Run {
@@ -86,7 +224,7 @@ impl Sandbox {
             self.command()
                 .env("KORI_UPDATE_FEED_URL", feed.base())
                 .args(arguments)
-                .output()
+                .output_retry()
                 .unwrap(),
         )
     }
@@ -127,7 +265,8 @@ impl Run {
             lines,
             self.stderr
         );
-        let value: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+        let value: serde_json::Value = serde_json::from_str(lines[0])
+            .unwrap_or_else(|e| panic!("{e}: {:?} / {}", lines[0], self.stderr));
         assert_eq!(value["schema"], 1, "{}", lines[0]);
         value
     }
@@ -149,7 +288,20 @@ impl Run {
 pub struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
+    pub body: Arc<Vec<u8>>,
+    pub framing: Framing,
+}
+
+/// How the body is delimited and delivered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Framing {
+    /// A `Content-Length` header, then the whole body.
+    Length,
+    /// No length: the body runs until the server closes the connection, so
+    /// only the bytes received can tell the client how large it is.
+    UntilClose,
+    /// The announced length, then this many bytes, then nothing for a minute.
+    Stall(usize),
 }
 
 impl Reply {
@@ -157,8 +309,14 @@ impl Reply {
         Self {
             status: 200,
             headers: Vec::new(),
-            body: body.into(),
+            body: Arc::new(body.into()),
+            framing: Framing::Length,
         }
+    }
+
+    pub fn framed(mut self, framing: Framing) -> Self {
+        self.framing = framing;
+        self
     }
 
     pub fn file(path: &Path) -> Self {
@@ -169,7 +327,8 @@ impl Reply {
         Self {
             status: 302,
             headers: vec![("Location".into(), location.into())],
-            body: Vec::new(),
+            body: Arc::default(),
+            framing: Framing::Length,
         }
     }
 }
@@ -239,13 +398,14 @@ impl Server {
         self
     }
 
-    /// Serves a fixture release's manifest and signature at the root.
+    /// Serves every file of a fixture release at the root: its manifest, its
+    /// signature, and its tarball when it has one.
     pub fn serve_release(&self, dir: &Path) -> &Self {
-        self.route("/SHA256SUMS", Reply::file(&dir.join("SHA256SUMS")));
-        self.route(
-            "/SHA256SUMS.minisig",
-            Reply::file(&dir.join("SHA256SUMS.minisig")),
-        );
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            self.route(&format!("/{name}"), Reply::file(&path));
+        }
         self
     }
 
@@ -299,19 +459,34 @@ fn serve(
         let reply = routes.lock().unwrap().get(&path).cloned().unwrap_or(Reply {
             status: 404,
             headers: Vec::new(),
-            body: b"not found".to_vec(),
+            body: Arc::new(b"not found".to_vec()),
+            framing: Framing::Length,
         });
-        let mut head = format!(
-            "HTTP/1.1 {} X\r\nContent-Length: {}\r\n",
-            reply.status,
-            reply.body.len()
-        );
+        let mut head = format!("HTTP/1.1 {} X\r\n", reply.status);
+        if reply.framing == Framing::UntilClose {
+            head.push_str("Connection: close\r\n");
+        } else {
+            head.push_str(&format!("Content-Length: {}\r\n", reply.body.len()));
+        }
         for (name, value) in &reply.headers {
             head.push_str(&format!("{name}: {value}\r\n"));
         }
         head.push_str("\r\n");
-        if stream.write_all(head.as_bytes()).is_err() || stream.write_all(&reply.body).is_err() {
+        let body = match reply.framing {
+            Framing::Stall(sent) => &reply.body[..sent],
+            _ => &reply.body[..],
+        };
+        if stream.write_all(head.as_bytes()).is_err() || stream.write_all(body).is_err() {
             return;
+        }
+        match reply.framing {
+            Framing::Length => {}
+            Framing::UntilClose => return,
+            Framing::Stall(_) => {
+                let _ = stream.flush();
+                thread::sleep(std::time::Duration::from_secs(60));
+                return;
+            }
         }
     }
 }
@@ -348,5 +523,33 @@ impl RecordingProxy {
 
     pub fn targets(&self) -> Vec<String> {
         self.targets.lock().unwrap().clone()
+    }
+}
+
+/// `Command::output`, retried while the program is busy being written.
+///
+/// The tests write executables and run them while other tests fork in
+/// parallel. A child forked between another thread's `open` for writing and
+/// its `exec` holds that descriptor for an instant, and the kernel refuses to
+/// execute a file open for writing (`ETXTBSY`). The window is microseconds;
+/// retrying is the usual answer, since the descriptor goes at the next exec.
+pub trait OutputRetry {
+    fn output_retry(&mut self) -> std::io::Result<Output>;
+}
+
+impl OutputRetry for Command {
+    fn output_retry(&mut self) -> std::io::Result<Output> {
+        let mut attempts = 0;
+        loop {
+            match self.output() {
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 100 =>
+                {
+                    attempts += 1;
+                    thread::sleep(std::time::Duration::from_millis(10));
+                }
+                result => return result,
+            }
+        }
     }
 }

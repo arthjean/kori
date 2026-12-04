@@ -10,6 +10,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use support::OutputRetry;
 use support::{RecordingProxy, Reply, Sandbox, Server, release};
 
 #[test]
@@ -178,7 +179,7 @@ fn the_real_feed_is_github_and_never_its_api() {
             .command()
             .env("HTTPS_PROXY", proxy.url())
             .args(["check"])
-            .output()
+            .output_retry()
             .unwrap(),
     );
     run.assert_reason("failed", "network");
@@ -203,7 +204,7 @@ fn a_non_loopback_feed_variable_is_ignored_with_a_warning() {
             .env("HTTPS_PROXY", proxy.url())
             .env("KORI_UPDATE_FEED_URL", "https://evil.example/")
             .args(["check"])
-            .output()
+            .output_retry()
             .unwrap(),
     );
     assert!(

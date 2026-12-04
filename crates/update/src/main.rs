@@ -17,20 +17,25 @@
 mod command;
 mod event;
 mod feed;
+mod hooks;
+mod install;
 mod keys;
 mod local;
 mod manifest;
+mod stage;
+mod switch;
 
 use std::ffi::OsString;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use command::{Command, Invocation};
 use event::{Event, Failure, emit};
-use feed::{CHECK_BUDGET, Client, Feed, FetchError};
+use feed::{CHECK_BUDGET, Client, DOWNLOAD_BUDGET, DownloadError, Feed, FetchError};
+use install::Install;
 use local::{Dirs, LockError};
-use manifest::{Outcome, SIGNATURE, SUMS};
+use manifest::{Outcome, Release, SIGNATURE, SUMS};
 
 /// The version this binary is, which a release must exceed to be offered.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -51,6 +56,15 @@ Commands:
                             Turn the daily check on or off.
   verify-release <dir>      Verify <dir>/SHA256SUMS against
                             <dir>/SHA256SUMS.minisig, offline.
+  status                    Say how this copy was installed, which route an
+                            update may take, and the stable paths of kori,
+                            korid and kori-update.
+  download                  Download the latest signed release's tarball,
+                            check its digest and unpack it beside the live
+                            version. Tarball installs only; prints progress
+                            lines, then \"downloaded\".
+  apply <version>           Switch a tarball install to a downloaded version
+                            in one atomic step, keeping the previous one.
   --version                 Print the version.
 
 Exit status: 0 done, 1 failed, 2 refused (the release could not be trusted),
@@ -88,7 +102,7 @@ fn run(arguments: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> u8 {
             0
         }
         Some(Invocation::Run(command)) => {
-            let event = execute(&command, &Dirs::from_env, err);
+            let event = execute(&command, &Context::from_env, out, err);
             emit(out, &event);
             event.exit_code()
         }
@@ -105,16 +119,42 @@ fn failed(reason: Failure) -> Event {
     Event::Failed { reason }
 }
 
+/// What a command reads about the machine it runs on.
+#[derive(Debug, Clone)]
+struct Context {
+    dirs: Dirs,
+    /// This executable, from which the install is detected.
+    exe: PathBuf,
+    /// `/`, or a fixture tree in a debug build's tests.
+    system_root: PathBuf,
+}
+
+impl Context {
+    fn from_env() -> Result<Self, Failure> {
+        Ok(Self {
+            dirs: Dirs::from_env()?,
+            exe: std::env::current_exe().map_err(|_| Failure::Io)?,
+            system_root: hooks::system_root(),
+        })
+    }
+
+    fn install(&self) -> Install {
+        install::detect(&self.exe, &self.system_root, &self.dirs.unit_file())
+    }
+}
+
 /// Runs one command. The run lock is taken here and nowhere else, for every
-/// command whose `needs_lock` says so, before the command does anything.
+/// command whose `needs_lock` says so, before the command does anything; with
+/// it held, what a killed run left is swept first.
 fn execute(
     command: &Command,
-    dirs: &dyn Fn() -> Result<Dirs, Failure>,
+    context: &dyn Fn() -> Result<Context, Failure>,
+    out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Event {
     let _lock = if command.needs_lock() {
-        let dirs = match dirs() {
-            Ok(dirs) => dirs,
+        let dirs = match context() {
+            Ok(context) => context.dirs,
             Err(reason) => return failed(reason),
         };
         // Decided before the lock, and on local files alone: a check that is
@@ -126,7 +166,12 @@ fn execute(
             return Event::Skipped;
         }
         match local::lock(&dirs) {
-            Ok(lock) => Some(lock),
+            Ok(lock) => {
+                if let Ok(context) = context() {
+                    stage::sweep(&context.dirs, context.install().lib().as_deref());
+                }
+                Some(lock)
+            }
             Err(LockError::Busy) => {
                 let _ = writeln!(err, "kori-update: Another update is in progress.");
                 return Event::Busy;
@@ -138,11 +183,26 @@ fn execute(
     };
     let result = match command {
         Command::VerifyRelease(dir) => return verify_release(dir, err),
-        Command::Check { .. } => dirs().map(|dirs| check(&dirs, err)),
-        Command::ShowConfig => dirs().map(|dirs| Event::Config {
-            auto_check: local::auto_check(&dirs),
+        Command::Check { .. } => context().map(|context| check(&context.dirs, err)),
+        Command::ShowConfig => context().map(|context| Event::Config {
+            auto_check: local::auto_check(&context.dirs),
         }),
-        Command::SetConfig { auto_check } => dirs().map(|dirs| set_config(&dirs, *auto_check)),
+        Command::SetConfig { auto_check } => {
+            context().map(|context| set_config(&context.dirs, *auto_check))
+        }
+        Command::Status => {
+            context().map(|context| Event::Status(Box::new(context.install().status(VERSION))))
+        }
+        Command::Download => context().map(|context| download(&context, out, err)),
+        Command::Apply(version) => context().map(|context| {
+            switch::apply(&switch::Apply {
+                dirs: &context.dirs,
+                install: &context.install(),
+                system_root: &context.system_root,
+                running: VERSION,
+                version,
+            })
+        }),
     };
     result.unwrap_or_else(failed)
 }
@@ -163,47 +223,93 @@ fn verify_release(dir: &Path, err: &mut dyn Write) -> Event {
 
 /// The check itself, run with the lock held.
 fn check(dirs: &Dirs, err: &mut dyn Write) -> Event {
-    let keys = match keys::trusted(err) {
-        Ok(keys) => keys,
-        Err(reason) => return failed(reason),
-    };
     let feed = Feed::from_env(err);
-
     // Recorded when the attempt starts, so an offline machine is asked again
     // tomorrow rather than every hour.
     if let Err(reason) = local::record_check(dirs, local::now()) {
         return failed(reason);
     }
-
     let client = Client::new(CHECK_BUDGET);
+    match latest(&client, &feed, err) {
+        Ok(Latest::Newer(release)) => Event::Available {
+            version: release.version.to_string(),
+        },
+        Ok(Latest::NotNewer(version)) => Event::UpToDate { version },
+        Err(event) => event,
+    }
+}
+
+/// What the feed's latest signed release is to this binary.
+enum Latest {
+    Newer(Release),
+    /// A signed release at or below the running version: the one installed,
+    /// or an older one replayed. Neither is offered.
+    NotNewer(String),
+}
+
+/// Fetches and verifies the latest release, or the event that ends the run.
+fn latest(client: &Client, feed: &Feed, err: &mut dyn Write) -> Result<Latest, Event> {
+    let keys = keys::trusted(err).map_err(failed)?;
     // The signature first: a release without one is not a release this client
     // will act on, so its manifest is not even requested.
-    let signature = match client.fetch(&feed, SIGNATURE) {
+    let signature = match client.fetch(feed, SIGNATURE) {
         Ok(bytes) => bytes,
-        Err(FetchError::NotFound) => return Event::NoRelease,
-        Err(error) => return fetch_event(error),
+        Err(FetchError::NotFound) => return Err(Event::NoRelease),
+        Err(error) => return Err(fetch_event(error)),
     };
-    let sums = match client.fetch(&feed, SUMS) {
+    let sums = match client.fetch(feed, SUMS) {
         Ok(bytes) => bytes,
-        Err(FetchError::NotFound) => return failed(Failure::HttpStatus),
-        Err(error) => return fetch_event(error),
+        Err(error) => return Err(fetch_event(error)),
     };
-    let release = match manifest::verify(&sums, &signature, &keys) {
-        Ok(release) => release,
-        Err(reason) => return Event::Refused { reason },
-    };
-    let running = match semver::Version::parse(VERSION) {
-        Ok(version) => version,
-        Err(_) => return failed(Failure::Io),
-    };
-    let version = release.version.to_string();
-    // A signed release at or below the running version is either the one
-    // installed or an older one replayed; neither is offered.
+    let release =
+        manifest::verify(&sums, &signature, &keys).map_err(|reason| Event::Refused { reason })?;
+    let running = semver::Version::parse(VERSION).map_err(|_| failed(Failure::Io))?;
     if is_newer(&release.version, &running) {
-        Event::Available { version }
+        Ok(Latest::Newer(release))
     } else {
-        Event::UpToDate { version }
+        Ok(Latest::NotNewer(release.version.to_string()))
     }
+}
+
+/// Downloads and stages the latest release, with the lock held. An install
+/// `kori-update` does not update itself is refused before any request, and
+/// nothing is written under its root.
+fn download(context: &Context, out: &mut dyn Write, err: &mut dyn Write) -> Event {
+    let install = context.install();
+    let Some(root) = install.lib().and(install.root.clone()) else {
+        return failed(Failure::NotSelfUpdatable);
+    };
+    let feed = Feed::from_env(err);
+    let client = Client::new(DOWNLOAD_BUDGET);
+    let release = match latest(&client, &feed, err) {
+        Ok(Latest::Newer(release)) => release,
+        Ok(Latest::NotNewer(version)) => return Event::UpToDate { version },
+        Err(event) => return event,
+    };
+    let mut fetch = |asset: &str, sink: &mut feed::Sink<'_>| -> Result<(), Failure> {
+        client
+            .download(&feed, asset, stage::MAX_ARTIFACT_BYTES, sink)
+            .map_err(|error| match error {
+                DownloadError::Fetch(FetchError::Failed(reason)) => reason,
+                DownloadError::Fetch(FetchError::NotFound) => Failure::HttpStatus,
+                DownloadError::Fetch(FetchError::Refused(_)) | DownloadError::TooLarge => {
+                    Failure::TooLarge
+                }
+                DownloadError::Sink(error) if error.kind() == std::io::ErrorKind::StorageFull => {
+                    Failure::NoSpace
+                }
+                DownloadError::Sink(_) => Failure::Io,
+            })
+    };
+    stage::download(
+        stage::Download {
+            dirs: &context.dirs,
+            root: &root,
+            release: &release,
+            fetch: &mut fetch,
+        },
+        out,
+    )
 }
 
 /// Whether `release` is above `running` in SemVer precedence. Not `>`:
@@ -269,6 +375,13 @@ mod tests {
         let dirs = Dirs {
             config: root.join("config/kori"),
             state: root.join("state/kori"),
+            cache: root.join("cache/kori"),
+            units: root.join("config/systemd/user"),
+        };
+        let context = Context {
+            dirs: dirs.clone(),
+            exe: root.join("lib/kori/1.0.0/bin/kori-update"),
+            system_root: root.clone(),
         };
         // `check --if-due` is due: on, and never checked.
         local::set_auto_check(&dirs, true).unwrap();
@@ -280,8 +393,9 @@ mod tests {
             .collect();
         assert!(!locked.is_empty());
         for command in locked {
-            let mut err = Vec::new();
-            let event = execute(&command, &|| Ok(dirs.clone()), &mut err);
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let event = execute(&command, &|| Ok(context.clone()), &mut out, &mut err);
+            assert!(out.is_empty(), "{command:?} printed before answering");
             assert_eq!(event, Event::Busy, "{command:?}");
             assert_eq!(event.exit_code(), 3);
             assert!(

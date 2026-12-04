@@ -38,6 +38,21 @@ ureq = { version = "3.5", default-features = false, features = ["rustls-no-provi
 # already in the graph through gpui, rather than aws-lc-rs, whose licences
 # deny.toml has never been asked to allow.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Apache-2.0 AND ISC, already linked into this binary as rustls's provider.
+# Computes the SHA-256 of a downloaded artifact while it streams, so no second
+# hashing crate enters the graph.
+ring = "0.17"
+# MIT OR Apache-2.0, as is filetime, its one dependency besides libc. Default
+# features off: `xattr` restores extended attributes, which a release tarball
+# never needs and which the unpacker would have to refuse anyway.
+tar = { version = "0.4.46", default-features = false }
+# MIT OR Apache-2.0, already in the graph through gpui, decoding with
+# miniz_oxide (MIT OR Zlib OR Apache-2.0). Reads the release tarball's gzip.
+flate2 = "1.1"
+# Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, the workspace's own
+# pin. Asks access(2) whether the install directory is writable, which a mode
+# bit read from metadata cannot answer for ACLs or a read-only mount.
+rustix.workspace = true
 
 [lints]
 workspace = true

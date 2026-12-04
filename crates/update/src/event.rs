@@ -59,6 +59,22 @@ pub enum Failure {
     ConfigUnreadable,
     /// A local file could not be written.
     Io,
+    /// This install is updated by its package manager or by hand, not by
+    /// `kori-update` itself.
+    NotSelfUpdatable,
+    /// The verified manifest lists no tarball for its version.
+    NoArtifact,
+    /// A downloaded file's SHA-256 is not the one the signed manifest states.
+    DigestMismatch,
+    /// A download or an unpacked archive grew past its cap.
+    TooLarge,
+    /// The archive holds a link, an absolute path, a `..` component, or an
+    /// entry that is neither a file nor a directory.
+    UnsafeArchive,
+    /// The disk filled up while downloading or unpacking.
+    NoSpace,
+    /// `apply` named a version with no complete directory beside the live one.
+    NotStaged,
 }
 
 /// One event, the `event` field naming its kind.
@@ -83,6 +99,72 @@ pub enum Event {
     Busy,
     /// The update settings, as `config` reads them.
     Config { auto_check: bool },
+    /// How this copy was installed, and so which route an update may take.
+    Status(Box<Status>),
+    /// A share of a download received, printed each time it passes a whole
+    /// percent. Never a final event.
+    Progress { percent: u8 },
+    /// A verified release is unpacked beside the live version, and
+    /// `orchestrator` is its `kori-update`, which finishes the update.
+    Downloaded {
+        version: String,
+        orchestrator: String,
+    },
+    /// `current` now names `to`.
+    Applied {
+        from: String,
+        to: String,
+        unit_changed: bool,
+        /// The commands an administrator runs when the release changes the
+        /// device rule. Kori never writes under `/etc` itself.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        root_command: Option<String>,
+    },
+}
+
+/// What `status` prints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Status {
+    pub method: Method,
+    pub route: Route,
+    /// The version of this `kori-update`.
+    pub version: String,
+    /// The prefix a tarball install lives under.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<String>,
+    /// The stable paths of the three programs the window starts.
+    pub kori: String,
+    pub korid: String,
+    pub kori_update: String,
+}
+
+/// How a copy of Kori was installed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Method {
+    /// The versioned tarball layout, `<root>/lib/kori/<version>/`.
+    Tarball,
+    /// A tarball installed before the versioned layout: flat files in
+    /// `<root>/bin`.
+    TarballLegacy,
+    Deb,
+    Rpm,
+    Aur,
+    /// Anything else, a build from source included.
+    Source,
+}
+
+/// Which way an update can reach this copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Route {
+    /// `kori-update` downloads, stages and switches the version itself.
+    #[serde(rename = "self")]
+    SelfUpdate,
+    /// The verified package is handed to PackageKit.
+    Packagekit,
+    /// The operator is told, and updates by the means the install came from.
+    Notify,
 }
 
 impl Event {
