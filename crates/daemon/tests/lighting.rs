@@ -13,7 +13,7 @@
 mod common;
 
 use std::io::{BufReader, BufWriter, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kori_core::RGB_CONTROLLER;
 use kori_core::capability::CapabilityId;
@@ -167,10 +167,21 @@ fn an_absent_controller_reports_no_channels_and_accepts_no_command() {
 fn the_write_path_opens_only_for_a_firmware_the_probe_validated() {
     match kori_hardware_linux::rgb::VALIDATED_FIRMWARE.first() {
         Some(firmware) => {
-            let harness = Harness::start_lit("lighting-validated", firmware, 3);
-            let mut client = harness.client();
-
-            let outcome = client.apply_lighting(lighting(2, "7C5CFF")).unwrap();
+            // The cadence floor runs on the daemon's clock, so the second write
+            // below is certainly refused only when it is sent within the floor
+            // of the first. A runner too slow for that gets a fresh daemon
+            // rather than a verdict on a write the floor rightly allowed.
+            let floor = Duration::from_millis(kori_core::lighting::MIN_COMMAND_INTERVAL_MS);
+            let (_harness, mut client, outcome, refused) = (0..5)
+                .find_map(|_| {
+                    let harness = Harness::start_lit("lighting-validated", firmware, 3);
+                    let mut client = harness.client();
+                    let sent = Instant::now();
+                    let outcome = client.apply_lighting(lighting(2, "7C5CFF")).unwrap();
+                    let refused = client.apply_lighting(lighting(2, "00FF00")).unwrap();
+                    (sent.elapsed() < floor).then_some((harness, client, outcome, refused))
+                })
+                .expect("five daemons in a row took longer than the cadence floor for two writes");
             assert_eq!(outcome.channel, 2);
             assert_eq!(outcome.writes, 1);
             assert!(!outcome.deduplicated);
@@ -191,12 +202,11 @@ fn the_write_path_opens_only_for_a_firmware_the_probe_validated() {
             assert!(repeat.deduplicated);
             assert_eq!(repeat.writes, 0);
 
-            // A different color inside the cadence floor is refused, and the
+            // The different color sent inside the cadence floor was refused, and the
             // refusal comes back as a reported outcome rather than as a failed
             // request: nothing was sent, and that is a fact about the hardware.
             // The thermal path answers the same situation the same way, which it
             // did not while this one used the error channel.
-            let refused = client.apply_lighting(lighting(2, "00FF00")).unwrap();
             let HardwareState::NotApplied { reason } = &refused.hardware else {
                 panic!("expected a cadence refusal, got {:?}", refused.hardware);
             };
