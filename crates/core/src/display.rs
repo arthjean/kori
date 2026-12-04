@@ -93,14 +93,14 @@ wire_enum! {
     /// What kind of picture the panel shows.
     ///
     /// Four entries, each of which something in this product actually produces:
-    /// the infographic the daemon streams, the single reading that gives one
-    /// metric the whole dial, the solid field the transport probe sends, and a
+    /// the infographic the daemon streams, the single reading that makes one
+    /// metric the panel's whole subject, the solid field the transport probe sends, and a
     /// static image the operator picks. Nothing is listed that the renderer
     /// cannot draw.
     pub enum DisplayMode {
         /// Two metrics, each with an arc, a value and a label.
         DualInfographic = "dual_infographic", "Dual infographic",
-        /// One metric, on one arc, at the largest size the panel can hold.
+        /// One metric on an open arc, its value set across the arc's opening.
         SingleReading = "single_reading", "Single reading",
         /// The background color across the whole panel, and nothing else.
         Solid = "solid", "Solid color",

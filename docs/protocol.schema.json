@@ -1749,7 +1749,7 @@
       ]
     },
     "DisplayMode": {
-      "description": "What kind of picture the panel shows.\n\nFour entries, each of which something in this product actually produces:\nthe infographic the daemon streams, the single reading that gives one\nmetric the whole dial, the solid field the transport probe sends, and a\nstatic image the operator picks. Nothing is listed that the renderer\ncannot draw.",
+      "description": "What kind of picture the panel shows.\n\nFour entries, each of which something in this product actually produces:\nthe infographic the daemon streams, the single reading that makes one\nmetric the panel's whole subject, the solid field the transport probe sends, and a\nstatic image the operator picks. Nothing is listed that the renderer\ncannot draw.",
       "oneOf": [
         {
           "const": "dual_infographic",
@@ -1758,7 +1758,7 @@
         },
         {
           "const": "single_reading",
-          "description": "One metric, on one arc, at the largest size the panel can hold.",
+          "description": "One metric on an open arc, its value set across the arc's opening.",
           "type": "string"
         },
         {
