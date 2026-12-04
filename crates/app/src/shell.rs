@@ -2453,7 +2453,7 @@ mod tests {
         let directory = kori_lcd_renderer::testing::scratch("shell-film").unwrap();
         let path = directory.join("loop.gif");
         let frames: Vec<(Rgb, u16)> = (0..3u8)
-            .map(|index| (Rgb::new(index * 80, 0x40, 0x80), 20))
+            .map(|index| (Rgb::new(index * 80, 0x40, 0x80), 200))
             .collect();
         kori_lcd_renderer::testing::write_gif(&path, 16, &frames).unwrap();
         let picture = DisplayPreset {
@@ -2461,8 +2461,11 @@ mod tests {
             image: Some(path.clone()),
             ..DisplayPreset::default_infographic()
         };
-        // Started a frame and a half ago, at 200 ms a frame.
-        let started = now_unix_ms() - 300;
+        // Started a frame and a half ago, at 2 s a frame. The preview reads the
+        // wall clock, so the test keeps a full second between that instant and
+        // either frame boundary: at 200 ms a frame the margin was 100 ms, which
+        // a loaded machine running the whole suite after a release build missed.
+        let started = now_unix_ms() - 3_000;
         let link = with_status(&fresh_link(), |status| {
             status.display.committed = Some(picture.clone());
             status.display.animation_started_at_unix_ms = Some(started);
