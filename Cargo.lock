@@ -3151,7 +3151,7 @@ dependencies = [
 
 [[package]]
 name = "kori-app"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "futures",
@@ -3167,7 +3167,7 @@ dependencies = [
 
 [[package]]
 name = "kori-cli"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "kori-core",
@@ -3179,7 +3179,7 @@ dependencies = [
 
 [[package]]
 name = "kori-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "schemars",
  "serde",
@@ -3189,7 +3189,7 @@ dependencies = [
 
 [[package]]
 name = "kori-daemon"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "kori-core",
  "kori-hardware-linux",
@@ -3204,7 +3204,7 @@ dependencies = [
 
 [[package]]
 name = "kori-hardware-linux"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "kori-core",
  "nvml-wrapper",
@@ -3216,7 +3216,7 @@ dependencies = [
 
 [[package]]
 name = "kori-lcd-renderer"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "image",
@@ -3225,7 +3225,7 @@ dependencies = [
 
 [[package]]
 name = "kori-update"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "kori-core",

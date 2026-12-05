@@ -13,7 +13,7 @@
 # update both.
 
 pkgname=kori-bin
-pkgver=0.1.1
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='Cooling, lighting and LCD control for supported NZXT hardware'
 arch=('x86_64')

@@ -13,6 +13,106 @@ disagree, because each file is valid on its own while the set is wrong.
 Protocol and schema versions have their own record, with the condition each
 deprecated field is still waiting on: [`docs/schema-history.md`](./docs/schema-history.md).
 
+## 0.2.0 - 2026-12-05
+
+### Upgrading
+
+- The daemon protocol is version 10. A client and a daemon of different
+  versions refuse each other at the handshake, and installing a package does not
+  restart the per-user service: run `systemctl --user restart korid.service`
+  once, then reopen the window.
+- `status.cooling` is now `{committed, revision, changed_by}` instead of the
+  committed program itself, and the diagnostics export is schema version 2
+  (`seq` on every event, `by` on every write event). A healthy panel stream no
+  longer records a `display_applied` per frame; its counters live in
+  `status.display`.
+- A tarball install takes the new `./install.sh` once. Each version now lives
+  in `lib/kori/<version>/` behind the link `lib/kori/current`, which is moved
+  last so a failed install leaves the previous version live, and the programs
+  in `bin/` become links through it. That single link is what an update renames
+  and a rollback renames back.
+- The window edits cooling as curves only: the Mode select and the fixed-duty
+  slider are gone, since a flat curve is a fixed speed. `korictl set cooling`
+  still sets the onboard program or a fixed duty.
+- Lighting opens on "All", where an edit copies the shown channel's whole look
+  to every channel.
+
+### Added
+
+- `korictl`, a client that prints one JSON document per command and links
+  `kori-core` alone, so it validates nothing itself and the daemon refuses
+  exactly what it refuses the window. It reads (`status`, `telemetry`,
+  `capabilities`, `profiles`, `diagnostics`, `events`, `history`), writes
+  (`set cooling|lighting|display`, `profile activate|save|delete`), follows
+  (`watch`) and describes itself (`schema`, `describe`, no daemon needed).
+  Exit codes 0 to 5 are stable. Shipped in every package.
+- Protocol 10: a client name in `hello` and a connection number back; every
+  write attributed to its client, with the pid the kernel reports; a
+  `revision` per domain and `expect_revision` on writes, refused as `conflict`
+  before anything is validated or written; the `events` log, the `history`
+  request (15 minutes at one second, 24 hours at one minute, in memory), and
+  `subscribe`, which turns a connection into pushes written outside the state
+  lock so a slow reader never holds the ticker. The protocol is published as
+  JSON Schema in `docs/protocol.schema.json`, and a test fails when it drifts
+  from the types.
+- `kori-update`, the one binary that may open a network connection, and only
+  on an operator action or the opt-in daily check. A release is believed only
+  when `SHA256SUMS.minisig` verifies with a key compiled into the binary and
+  its trusted comment names the version. Tarball installs download, unpack
+  beside the live version and switch with one `rename(2)`; packages go through
+  PackageKit `InstallFiles`, which asks for the password. `restart` restarts
+  `korid.service` over the session bus and rolls a tarball install back when
+  the new daemon does not answer with the new version within 20 s, a window
+  set from ten restarts measured on the owned Kraken.
+- A sidebar update button that runs `kori-update` as a separate process, so the
+  window itself still opens no socket. It shows the signed notes, confirms
+  before restarting, and offers a restart when the window and the daemon
+  disagree on the version or the protocol.
+- The window follows changes made by another client and names who made them,
+  and sends its own writes with the revision it last saw, so it no longer
+  overwrites an agent's change it never displayed.
+
+### Changed
+
+- The window is redrawn on Paneflow's Classic chrome with a blue palette and
+  the bundled Geist typeface, opens at 1280x820, and draws every text line on
+  a whole even pixel so baselines no longer round a pixel apart at 100%.
+- Monitoring keeps four dials and a Temperatures chart read from the daemon's
+  history, so it is full when the window opens; the window keeps no series of
+  its own. The load, pump and fan trend charts and the headroom radar are gone.
+- The panel sets its values in Noto Sans ExtraBold, a single reading beside an
+  open arc, and the paired readings at one shared size divided by a rule. The
+  default preset starts on the blue ramp; a saved preset is kept.
+- `korid` waits once for each deadline instead of polling every 50 ms, which
+  takes it from about 114 wakeups a second to about 4, and skips rendering a
+  panel frame whose preset, samples, geometry and brightness all match the
+  frame already on the glass.
+- An unfocused window repaints for new samples every 5 s.
+- The application icon is a white kanji on a blue plate.
+
+### Fixed
+
+- A fixed cooling write is confirmed. `kraken2023` answers `pwmN` from the
+  device's periodic status report, so a duty read right after the write is the
+  previous one, and every fixed write that changed the duty was called
+  uncertain. The write is now judged on its mode, and the duty is compared 5 s
+  later within 2 steps; a mismatch records `duty_diverged`.
+- A panel stream stopped by a refused transfer starts again on its own, after
+  5 s and then doubling up to 60 s, instead of waiting for Apply. Why the panel
+  refuses a transfer after hours of streaming is still open.
+- `Ctrl+,` opens Settings: GPUI never matched the `ctrl-comma` spelling.
+- The frame counters no longer make `status` differ every second, so a
+  streaming panel stops pushing `status` once a second.
+- The panel preview draws at the frame's own size, so its ring is not
+  resampled.
+
+### Security
+
+- `rustls`, `rustls-webpki`, `url`, `libz-sys` and `rustix` are moved past
+  RUSTSEC-2026-0418, -0544, -0346 to -0349, -0382, -0592 and -0486.
+- Releases carry a minisign signature over `SHA256SUMS` alongside the Sigstore
+  attestations.
+
 ## 0.1.1 - 2026-08-13
 
 ### Fixed

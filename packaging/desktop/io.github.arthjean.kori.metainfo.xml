@@ -100,6 +100,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.0" date="2026-12-05">
+      <description>
+        <p>Adds a command-line client for scripts and agents, signed updates from inside the window, and a redesigned interface.</p>
+        <ul>
+          <li>korictl reads and drives cooling, lighting and the panel as JSON</li>
+          <li>An update button checks for a signed release, installs it and restarts Kori</li>
+          <li>The window follows changes made by other clients and names who made them</li>
+          <li>A new look, a Monitoring screen that opens with 15 minutes of history, and a fixed duty that is now confirmed</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-08-13">
       <description>
         <p>Fixes the application icon.</p>
