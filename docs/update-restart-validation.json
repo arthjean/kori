@@ -1,0 +1,240 @@
+{
+  "measured_at": "2026-12-04T17:14:01Z",
+  "kori_version": "0.1.1",
+  "korid": "/home/arthur/.local/bin/korid",
+  "firmware": [
+    {
+      "id": {
+        "vendor": 7793,
+        "product": 8225
+      },
+      "product": "NZXT RGB Controller",
+      "bcd_device": "0105",
+      "rgb": "1.5.0",
+      "lcd": null
+    },
+    {
+      "id": {
+        "vendor": 7793,
+        "product": 12302
+      },
+      "product": "NZXT Kraken Base",
+      "bcd_device": "0200",
+      "rgb": null,
+      "lcd": "2.0.0"
+    }
+  ],
+  "method": "systemctl --user restart korid, timed to the first korictl version carrying daemon_version, restarts spaced by 4 s",
+  "runs": 10,
+  "median_ms": 913.5,
+  "max_ms": 954,
+  "validation_window_s": 20,
+  "restart_safe": true,
+  "active_profile": {
+    "before": "Onboard safe",
+    "after": "Onboard safe"
+  },
+  "cooling_unchanged": true,
+  "samples": [
+    {
+      "run": 1,
+      "answered_ms": 857,
+      "before": {
+        "pump_rpm": 2955,
+        "fan_rpm": 1754,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.7,
+        "at_unix_ms": 1796404391693
+      },
+      "after": {
+        "pump_rpm": 2952,
+        "fan_rpm": 1754,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.7,
+        "at_unix_ms": 1796404392895
+      }
+    },
+    {
+      "run": 2,
+      "answered_ms": 916,
+      "before": {
+        "pump_rpm": 2952,
+        "fan_rpm": 1754,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.7,
+        "at_unix_ms": 1796404396895
+      },
+      "after": {
+        "pump_rpm": 2949,
+        "fan_rpm": 1759,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.7,
+        "at_unix_ms": 1796404397891
+      }
+    },
+    {
+      "run": 3,
+      "answered_ms": 917,
+      "before": {
+        "pump_rpm": 2955,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.7,
+        "at_unix_ms": 1796404401892
+      },
+      "after": {
+        "pump_rpm": 2955,
+        "fan_rpm": 1754,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404402887
+      }
+    },
+    {
+      "run": 4,
+      "answered_ms": 911,
+      "before": {
+        "pump_rpm": 2952,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404406887
+      },
+      "after": {
+        "pump_rpm": 2958,
+        "fan_rpm": 1759,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404407881
+      }
+    },
+    {
+      "run": 5,
+      "answered_ms": 910,
+      "before": {
+        "pump_rpm": 2955,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404411882
+      },
+      "after": {
+        "pump_rpm": 2958,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404412871
+      }
+    },
+    {
+      "run": 6,
+      "answered_ms": 908,
+      "before": {
+        "pump_rpm": 2958,
+        "fan_rpm": 1744,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404416871
+      },
+      "after": {
+        "pump_rpm": 2958,
+        "fan_rpm": 1754,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404417859
+      }
+    },
+    {
+      "run": 7,
+      "answered_ms": 920,
+      "before": {
+        "pump_rpm": 2955,
+        "fan_rpm": 1744,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404421859
+      },
+      "after": {
+        "pump_rpm": 2949,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404422857
+      }
+    },
+    {
+      "run": 8,
+      "answered_ms": 948,
+      "before": {
+        "pump_rpm": 2952,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404426857
+      },
+      "after": {
+        "pump_rpm": 2949,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404427851
+      }
+    },
+    {
+      "run": 9,
+      "answered_ms": 878,
+      "before": {
+        "pump_rpm": 2952,
+        "fan_rpm": 1754,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404431852
+      },
+      "after": {
+        "pump_rpm": 2952,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404432846
+      }
+    },
+    {
+      "run": 10,
+      "answered_ms": 954,
+      "before": {
+        "pump_rpm": 2955,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404436847
+      },
+      "after": {
+        "pump_rpm": 2952,
+        "fan_rpm": 1749,
+        "pump_duty": 255,
+        "fan_duty": 255,
+        "liquid_c": 24.8,
+        "at_unix_ms": 1796404437845
+      }
+    }
+  ]
+}

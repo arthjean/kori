@@ -226,6 +226,11 @@ the glass rather than asserted to. Neither extracts pixels from the other.
   the command that regenerates it)
 - How an agent should drive Kori through `korictl`: `docs/agent-guide.md`
 - Observed device capabilities: `docs/capability-record.json`
+- How long `korid` takes to answer after a restart on the owned Kraken, which
+  `kori-update restart` compiles its validation window from:
+  `docs/update-restart-validation.json`, re-measured with
+  `scripts/measure-restart.sh` (restarts spaced, because systemd refuses a
+  sixth start inside 10 s)
 - What each write probe sent and what the operator saw: `docs/lcd-write-probe-2.0.0.json`,
   `docs/rgb-write-probe-1.5.0-fixed-and-off.json`,
   `docs/rgb-write-probe-1.5.0-with-effects.json`,
