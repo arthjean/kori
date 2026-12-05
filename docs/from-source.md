@@ -295,25 +295,35 @@ sysfs tree).
 | `korictl` on disk | ≤ 3 MiB |
 | `korictl telemetry`, 95th percentile of 100 runs | ≤ 50 ms |
 
-Latest output, recorded on 2026-11-18 on the owned hardware (`1e71:300e` on
-firmware `2.0.0`, `1e71:2021` on firmware `1.5.0`) against the release binaries
-of the operator validation below, with the panel streaming and one other client
-connected. The daemon's wakeup budget is skipped for that reason, as the script
-states. The figure it applies to, a daemon with no client and no stream, was
-last measured at 4.00 per second on an empty sysfs tree; it has not yet been
-measured on the owned Kraken. The load average was 7 when this run started,
-from builds outside this project; a run earlier the same day on a quiet machine
-measured the cold start at 212.8 ms.
+Latest output, recorded on 2026-12-05 on Fedora 45 against the 0.2.0 release
+binaries, on the owned hardware: `1e71:300e` (USB release `0200`) and
+`1e71:2021` (USB release `0105`), whose panel and lighting write gates the
+daemon opened, so both answered the validated firmware `2.0.0` and `1.5.0`. The
+panel was streaming and no other client was connected, so the daemon's wakeup
+budget is skipped, as the script states; it was last measured at 4.00 per
+second on an empty sysfs tree. The load average was 0.29 when the run started.
+
+`kori` CPU at rest is over its budget: 1.60% of one core, after 1.57% on the
+run before it. The window redraws about 1.2 times a second at rest, but GPUI
+0.2.2 asks the compositor for a new frame callback and commits the surface on
+every callback, dirty or not (`src/window.rs`, `on_request_frame`;
+`src/platform/linux/wayland/window.rs`, `frame` and `completed_frame`), and
+GNOME's compositor answers an empty commit at once: `WAYLAND_DEBUG` counted
+about 835 commits a second against 36 buffers attached in 30 seconds. The same
+measurement of the window as it was on 2026-11-18, when it read 1.43%, now
+reads 1.60% and 1.62% beside this release's 1.55% and 1.58%, so the rise came
+with the system, not with the code. 0.2.2 is the latest published GPUI; the
+fix is to stop re-arming the callback while nothing is invalidated.
 
 ```json
 {
   "command": "scripts/budgets.sh",
-  "measured_at": "2026-11-18T17:32:43Z",
-  "kernel": "7.3.4-300.fc45.x86_64",
+  "measured_at": "2026-12-05T16:47:11Z",
+  "kernel": "7.3.6-300.fc45.x86_64",
   "window_s": 60,
   "conditions": {
-    "korid_exe": "~/.local/bin/korid",
-    "other_clients": 1,
+    "korid_exe": "~/.cargo-target/kori/release/korid",
+    "other_clients": 0,
     "panel_streaming": true
   },
   "measurements": [
@@ -326,14 +336,14 @@ measured the cold start at 212.8 ms.
     },
     {
       "name": "korid_cpu",
-      "value": 0.18,
+      "value": 0.05,
       "unit": "percent_of_one_core",
       "budget": null,
       "pass": null
     },
     {
       "name": "korid_wakeups",
-      "value": 35.87,
+      "value": 16.58,
       "unit": "per_second",
       "budget": 6,
       "pass": null,
@@ -341,48 +351,48 @@ measured the cold start at 212.8 ms.
     },
     {
       "name": "kori_cold_start_median",
-      "value": 526.0,
+      "value": 193.5,
       "unit": "ms",
       "budget": 700,
       "pass": true
     },
     {
       "name": "kori_rss_anon",
-      "value": 64.7,
+      "value": 64.0,
       "unit": "MiB",
       "budget": 110,
       "pass": true
     },
     {
       "name": "kori_vm_rss",
-      "value": 255.0,
+      "value": 253.5,
       "unit": "MiB",
       "budget": 320,
       "pass": true
     },
     {
       "name": "kori_cpu",
-      "value": 1.43,
+      "value": 1.60,
       "unit": "percent_of_one_core",
       "budget": 1.5,
-      "pass": true
+      "pass": false
     },
     {
       "name": "korictl_size",
-      "value": 2.56,
+      "value": 2.57,
       "unit": "MiB",
       "budget": 3,
       "pass": true
     },
     {
       "name": "korictl_telemetry_p95",
-      "value": 1.5,
+      "value": 1.4,
       "unit": "ms",
       "budget": 50,
       "pass": true
     }
   ],
-  "pass": true
+  "pass": false
 }
 ```
 
