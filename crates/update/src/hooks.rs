@@ -7,7 +7,8 @@
 //! filling up at a chosen byte, a kill between two chosen filesystem
 //! operations, and a `/usr` that is not this machine's. A fourth variable
 //! shortens the restart's validation window, which a test of a daemon that
-//! never answers would otherwise wait out in full. Each has a variable
+//! never answers would otherwise wait out in full, and a fifth picks the
+//! package staging directory the PackageKit probe did not select. Each has a variable
 //! here, compiled only under `debug_assertions` like the test keys in
 //! `keys.rs`, so a release binary neither reads them nor contains their names.
 
@@ -33,6 +34,12 @@ pub const ABORT_VARIABLE: &str = "KORI_UPDATE_TEST_ABORT_AT";
 #[cfg(debug_assertions)]
 pub const VALIDATION_VARIABLE: &str = "KORI_UPDATE_TEST_VALIDATION_MS";
 
+/// Replaces the compiled-in package staging directory with one of the
+/// values `docs/packagekit-install-files-probe.json` may record (`none`
+/// included), so a test reaches the branch the probe did not select.
+#[cfg(debug_assertions)]
+pub const STAGING_VARIABLE: &str = "KORI_UPDATE_TEST_PACKAGE_STAGING";
+
 #[cfg(debug_assertions)]
 fn number(variable: &str) -> Option<u64> {
     std::env::var(variable).ok()?.parse().ok()
@@ -57,6 +64,18 @@ pub fn validation_window(window: std::time::Duration) -> std::time::Duration {
         return std::time::Duration::from_millis(ms);
     }
     window
+}
+
+/// The package staging directory: `compiled` in a release build.
+pub fn package_staging(compiled: crate::package::Staging) -> crate::package::Staging {
+    #[cfg(debug_assertions)]
+    if let Some(staging) = std::env::var(STAGING_VARIABLE)
+        .ok()
+        .and_then(|value| crate::package::Staging::parse(&value))
+    {
+        return staging;
+    }
+    compiled
 }
 
 /// Marks the end of one filesystem operation of `apply`.

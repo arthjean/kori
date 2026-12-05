@@ -266,6 +266,51 @@ pub fn clear_failed_version(dirs: &Dirs) -> Result<(), Failure> {
     Ok(())
 }
 
+/// A package `download --package` verified, which `install` hands over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagedPackage {
+    pub version: String,
+    pub path: PathBuf,
+    /// The digest the signed manifest states, checked again before the
+    /// install: the file sat in a directory the user can write.
+    pub sha256: String,
+}
+
+/// Records the verified package, replacing any earlier one.
+pub fn record_package(dirs: &Dirs, package: &StagedPackage) -> Result<(), Failure> {
+    let mut state = read_state(dirs);
+    state.insert(
+        "package".to_owned(),
+        serde_json::json!({
+            "version": package.version,
+            "path": package.path.to_string_lossy(),
+            "sha256": package.sha256,
+        }),
+    );
+    write_state(dirs, &state)
+}
+
+/// The verified package waiting for `install`, if any.
+pub fn staged_package(dirs: &Dirs) -> Option<StagedPackage> {
+    let state = read_state(dirs);
+    let package = state.get("package")?;
+    let text = |key: &str| package.get(key)?.as_str().map(str::to_owned);
+    Some(StagedPackage {
+        version: text("version")?,
+        path: PathBuf::from(text("path")?),
+        sha256: text("sha256")?,
+    })
+}
+
+/// Forgets the staged package once it is installed or gone.
+pub fn clear_package(dirs: &Dirs) -> Result<(), Failure> {
+    let mut state = read_state(dirs);
+    if state.remove("package").is_some() {
+        write_state(dirs, &state)?;
+    }
+    Ok(())
+}
+
 /// Appends one line to `$XDG_STATE_HOME/kori/update.log` and to `err`.
 /// `restart` outlives the window that spawned it, so its stdout and stderr
 /// may lead nowhere; the log is what an operator reads afterwards.

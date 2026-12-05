@@ -32,7 +32,7 @@ pub const MAX_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
 /// signed release would never be cannot fill the disk either.
 pub const MAX_UNPACKED_BYTES: u64 = 512 * 1024 * 1024;
 
-const PARTIAL: &str = ".partial";
+pub const PARTIAL: &str = ".partial";
 const STAGING: &str = ".staging";
 
 /// The tarball of `version`, as the release names it.
@@ -79,11 +79,14 @@ impl Progress {
 /// links `apply` renames into place. Called with the run lock held, so none of
 /// it belongs to a run still going.
 pub fn sweep(dirs: &Dirs, lib: Option<&Path>) {
-    let updates = dirs.cache.join("updates");
-    for version in entries(&updates) {
-        for file in entries(&version) {
-            if ends_with(&file, PARTIAL) {
-                let _ = std::fs::remove_file(&file);
+    let mut downloads = vec![dirs.cache.join("updates")];
+    downloads.push(crate::package::package_dir(dirs));
+    for updates in downloads {
+        for version in entries(&updates) {
+            for file in entries(&version) {
+                if ends_with(&file, PARTIAL) {
+                    let _ = std::fs::remove_file(&file);
+                }
             }
         }
     }
@@ -114,7 +117,7 @@ fn ends_with(path: &Path, suffix: &str) -> bool {
 }
 
 /// Why one file could not be written.
-fn write_failure(error: &std::io::Error) -> Failure {
+pub fn write_failure(error: &std::io::Error) -> Failure {
     if error.kind() == std::io::ErrorKind::StorageFull {
         Failure::NoSpace
     } else {
@@ -178,11 +181,13 @@ pub fn download(job: Download<'_>, out: &mut dyn Write) -> Event {
             .to_string_lossy()
             .into_owned(),
         version,
+        package: None,
     }
 }
 
-/// Streams the tarball to `partial` and returns its SHA-256 in lowercase hex.
-fn receive(
+/// Streams the asset `name` to `partial` and returns its SHA-256 in
+/// lowercase hex.
+pub fn receive(
     cache: &Path,
     partial: &Path,
     quota: &mut Quota,
@@ -199,7 +204,12 @@ fn receive(
         file.write_all(chunk)?;
         digest.update(chunk);
         if let Some(percent) = progress.advance(chunk.len(), total) {
-            crate::event::emit(out, &Event::Progress { percent });
+            crate::event::emit(
+                out,
+                &Event::Progress {
+                    percent: Some(percent),
+                },
+            );
         }
         Ok(())
     })?;

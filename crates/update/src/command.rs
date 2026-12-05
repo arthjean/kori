@@ -31,8 +31,13 @@ pub enum Command {
     SetConfig { auto_check: bool },
     /// Say how this copy was installed and which route an update may take.
     Status,
-    /// Download, verify and stage the latest release beside the live one.
-    Download,
+    /// Download, verify and stage the latest release: beside the live one
+    /// for a tarball, or, with `--package`, the `.deb` or `.rpm` `install`
+    /// hands to PackageKit.
+    Download { package: bool },
+    /// Install the package `download --package` verified, through
+    /// PackageKit.
+    Install,
     /// Switch a tarball install to a staged version.
     Apply(semver::Version),
     /// Wait for the window to exit, optionally apply a staged version,
@@ -53,7 +58,8 @@ impl Command {
     pub fn needs_lock(&self) -> bool {
         match self {
             Command::Check { .. }
-            | Command::Download
+            | Command::Download { .. }
+            | Command::Install
             | Command::Apply(_)
             | Command::Restart { .. }
             | Command::Rollback => true,
@@ -82,7 +88,11 @@ impl Command {
                 if *auto_check { "on" } else { "off" }.into(),
             ],
             Command::Status => vec!["status".into()],
-            Command::Download => vec!["download".into()],
+            Command::Download { package: false } => vec!["download".into()],
+            Command::Download { package: true } => {
+                vec!["download".into(), "--package".into()]
+            }
+            Command::Install => vec!["install".into()],
             Command::Apply(version) => vec!["apply".into(), version.to_string()],
             Command::Restart { wait_pid, apply } => {
                 let mut words = vec!["restart".into(), "--wait-pid".into(), wait_pid.to_string()];
@@ -106,7 +116,9 @@ impl Command {
             Command::SetConfig { auto_check: true },
             Command::SetConfig { auto_check: false },
             Command::Status,
-            Command::Download,
+            Command::Download { package: false },
+            Command::Download { package: true },
+            Command::Install,
             Command::Apply(semver::Version::new(99, 0, 0)),
             Command::Restart {
                 wait_pid: 4242,
@@ -133,7 +145,9 @@ pub fn parse(words: &[&str]) -> Option<Invocation> {
         ["config", "--auto-check", "on"] => Command::SetConfig { auto_check: true },
         ["config", "--auto-check", "off"] => Command::SetConfig { auto_check: false },
         ["status"] => Command::Status,
-        ["download"] => Command::Download,
+        ["download"] => Command::Download { package: false },
+        ["download", "--package"] => Command::Download { package: true },
+        ["install"] => Command::Install,
         // A version, never a path: it names a directory under lib/kori.
         ["apply", version] => Command::Apply(semver::Version::parse(version).ok()?),
         ["restart", "--wait-pid", pid] => Command::Restart {
@@ -164,13 +178,14 @@ mod tests {
             Command::ShowConfig => 2,
             Command::SetConfig { .. } => 3,
             Command::Status => 4,
-            Command::Download => 5,
+            Command::Download { .. } => 5,
+            Command::Install => 9,
             Command::Apply(_) => 6,
             Command::Restart { .. } => 7,
             Command::Rollback => 8,
         }
     }
-    const VARIANTS: usize = 9;
+    const VARIANTS: usize = 10;
 
     #[test]
     fn the_samples_cover_every_command() {

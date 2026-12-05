@@ -22,6 +22,7 @@ mod install;
 mod keys;
 mod local;
 mod manifest;
+mod package;
 mod restart;
 mod stage;
 mod switch;
@@ -65,6 +66,13 @@ Commands:
                             check its digest and unpack it beside the live
                             version. Tarball installs only; prints progress
                             lines, then \"downloaded\".
+  download --package        The same for a .deb or .rpm install: download
+                            and check the release's package, for install.
+  install                   Hand the package download --package verified to
+                            PackageKit, which asks for the administrator
+                            password. Prints \"installed\", \"cancelled\",
+                            or \"manual\" with the command that installs it
+                            from a terminal when PackageKit cannot.
   apply <version>           Switch a tarball install to a downloaded version
                             in one atomic step, keeping the previous one.
   restart --wait-pid <pid> [--apply <version>]
@@ -203,7 +211,11 @@ fn execute(
         Command::Status => {
             context().map(|context| Event::Status(Box::new(context.install().status(VERSION))))
         }
-        Command::Download => context().map(|context| download(&context, out, err)),
+        Command::Download { package } => {
+            context().map(|context| download(&context, *package, out, err))
+        }
+        Command::Install => context()
+            .map(|context| package::install(&context.dirs, &context.install(), VERSION, out, err)),
         Command::Restart { wait_pid, apply } => context().map(|context| {
             restart::restart(
                 &restart::Restart {
@@ -299,12 +311,21 @@ fn latest(client: &Client, feed: &Feed, err: &mut dyn Write) -> Result<Latest, B
 }
 
 /// Downloads and stages the latest release, with the lock held. An install
-/// `kori-update` does not update itself is refused before any request, and
-/// nothing is written under its root.
-fn download(context: &Context, out: &mut dyn Write, err: &mut dyn Write) -> Event {
+/// the asked route does not update is refused before any request: without
+/// `--package`, one `kori-update` does not update itself, with nothing
+/// written under its root; with it, one no package installed.
+fn download(context: &Context, package: bool, out: &mut dyn Write, err: &mut dyn Write) -> Event {
     let install = context.install();
-    let Some(root) = install.lib().and(install.root.clone()) else {
-        return failed(Failure::NotSelfUpdatable);
+    let root = if package {
+        if install.route != event::Route::Packagekit {
+            return failed(Failure::NotPackageInstall);
+        }
+        None
+    } else {
+        match install.lib().and(install.root.clone()) {
+            Some(root) => Some(root),
+            None => return failed(Failure::NotSelfUpdatable),
+        }
     };
     let feed = Feed::from_env(err);
     let client = Client::new(DOWNLOAD_BUDGET);
@@ -313,14 +334,6 @@ fn download(context: &Context, out: &mut dyn Write, err: &mut dyn Write) -> Even
         Ok(Latest::NotNewer(version)) => return Event::UpToDate { version },
         Err(event) => return *event,
     };
-    // A flat install moves into the versioned layout first, at its own
-    // version, so `kori --version` does not change: the orchestrator staged
-    // next to it then finds `current`, and detects a tarball install.
-    if install.method == event::Method::TarballLegacy
-        && let Err(reason) = switch::adopt(&root, VERSION)
-    {
-        return failed(reason);
-    }
     let mut fetch = |asset: &str, sink: &mut feed::Sink<'_>| -> Result<(), Failure> {
         client
             .download(&feed, asset, stage::MAX_ARTIFACT_BYTES, sink)
@@ -336,6 +349,17 @@ fn download(context: &Context, out: &mut dyn Write, err: &mut dyn Write) -> Even
                 DownloadError::Sink(_) => Failure::Io,
             })
     };
+    let Some(root) = root else {
+        return package::download(&context.dirs, &install, &release, &mut fetch, out);
+    };
+    // A flat install moves into the versioned layout first, at its own
+    // version, so `kori --version` does not change: the orchestrator staged
+    // next to it then finds `current`, and detects a tarball install.
+    if install.method == event::Method::TarballLegacy
+        && let Err(reason) = switch::adopt(&root, VERSION)
+    {
+        return failed(reason);
+    }
     stage::download(
         stage::Download {
             dirs: &context.dirs,
@@ -390,7 +414,8 @@ mod tests {
     fn unknown_commands_are_usage_errors() {
         for words in [
             &[][..],
-            &["install"],
+            &["install", "--now"],
+            &["download", "--tarball"],
             &["check", "--now"],
             &["config", "--auto-check", "yes"],
         ] {

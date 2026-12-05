@@ -77,6 +77,11 @@ pub enum Failure {
     NotStaged,
     /// `rollback` found no installed version below the live one.
     NoPreviousVersion,
+    /// `download --package` or `install` on a copy that no `.deb` or `.rpm`
+    /// installed: its package manager is not the one to update it.
+    NotPackageInstall,
+    /// PackageKit ended the transaction without installing the package.
+    Packagekit,
 }
 
 /// One event, the `event` field naming its kind.
@@ -103,14 +108,36 @@ pub enum Event {
     Config { auto_check: bool },
     /// How this copy was installed, and so which route an update may take.
     Status(Box<Status>),
-    /// A share of a download received, printed each time it passes a whole
-    /// percent. Never a final event.
-    Progress { percent: u8 },
-    /// A verified release is unpacked beside the live version, and
-    /// `orchestrator` is its `kori-update`, which finishes the update.
+    /// A share of a download or an install done, printed each time it
+    /// passes a whole percent. `null` while PackageKit cannot tell. Never a
+    /// final event.
+    Progress { percent: Option<u8> },
+    /// A verified release is staged, and `orchestrator` is the `kori-update`
+    /// that finishes the update: the unpacked one for a tarball, the stable
+    /// one for a package, which the install replaces in place.
     Downloaded {
         version: String,
         orchestrator: String,
+        /// The verified `.deb` or `.rpm` `install` hands to PackageKit.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        package: Option<String>,
+    },
+    /// PackageKit installed the verified package.
+    Installed { version: String },
+    /// The operator dismissed the administrator prompt. The verified
+    /// package is kept, so the next `install` does not download it again.
+    Cancelled,
+    /// PackageKit cannot install here; `command` installs the verified
+    /// package from a terminal.
+    Manual { command: String },
+    /// PackageKit refused or failed the transaction: `code` is its
+    /// `PkErrorEnum` value, `details` its own words.
+    #[serde(rename = "failed")]
+    InstallFailed {
+        reason: Failure,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        code: Option<u32>,
+        details: String,
     },
     /// `current` now names `to`.
     Applied {
@@ -230,7 +257,11 @@ impl Event {
     /// refusal, and 3 when another run holds the lock.
     pub fn exit_code(&self) -> u8 {
         match self {
-            Event::Failed { .. } => 1,
+            // Nothing was installed by a run ending in any of these.
+            Event::Failed { .. }
+            | Event::InstallFailed { .. }
+            | Event::Cancelled
+            | Event::Manual { .. } => 1,
             Event::Restarted { outcome, .. } => match outcome {
                 Outcome::Ok | Outcome::DaemonUnmanaged => 0,
                 Outcome::VersionMismatch | Outcome::RolledBack | Outcome::DaemonFailed => 1,

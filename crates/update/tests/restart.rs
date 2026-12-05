@@ -21,56 +21,23 @@
 
 mod support;
 
-use std::io::{BufRead, BufReader, BufWriter};
+use std::io::{BufReader, BufWriter};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use kori_core::ipc::{PROTOCOL_VERSION, Request, Response, read_frame, write_frame};
-use support::{OutputRetry, Run, Sandbox};
+use support::{Bus, OutputRetry, Run, Sandbox};
 use zbus::zvariant::OwnedObjectPath;
 
 const RUNNING: &str = env!("CARGO_PKG_VERSION");
 const PREVIOUS: &str = "0.0.1";
 const UNIT_PATH: &str = "/org/freedesktop/systemd1/unit/korid_2eservice";
-
-/// A private session bus, stopped when dropped.
-struct Bus {
-    daemon: Child,
-    address: String,
-}
-
-impl Bus {
-    fn start(dir: &Path) -> Self {
-        let mut daemon = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
-            .arg(format!("--address=unix:path={}", dir.join("bus").display()))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("dbus-daemon is needed to run the restart tests");
-        let mut line = String::new();
-        BufReader::new(daemon.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        Self {
-            daemon,
-            address: line.trim().to_owned(),
-        }
-    }
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
-    }
-}
 
 /// A daemon answering `Hello` with one version, until stopped.
 struct FakeDaemon {
