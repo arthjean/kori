@@ -75,6 +75,8 @@ pub enum Failure {
     NoSpace,
     /// `apply` named a version with no complete directory beside the live one.
     NotStaged,
+    /// `rollback` found no installed version below the live one.
+    NoPreviousVersion,
 }
 
 /// One event, the `event` field naming its kind.
@@ -120,6 +122,61 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         root_command: Option<String>,
     },
+    /// How `restart` ended. The window it reopened, if any, reads the same
+    /// outcome from `update.json`, because this line may reach no reader.
+    Restarted {
+        outcome: Outcome,
+        /// The version the daemon had to report.
+        expected: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        daemon_version: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+        /// The switch this run made, and undid when `outcome` is
+        /// `rolled_back`.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        root_command: Option<String>,
+    },
+    /// `rollback` switched `current` from `from` back to `to`.
+    RolledBack {
+        from: String,
+        to: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        daemon_version: Option<String>,
+    },
+}
+
+/// How a `restart` ended, also kept in `update.json` as `outcome`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// The daemon answered `Hello` with the orchestrator's version.
+    Ok,
+    /// No systemd unit to restart, or no session bus: nothing was signalled.
+    DaemonUnmanaged,
+    /// The restarted daemon answered with another version. No second restart
+    /// is attempted.
+    VersionMismatch,
+    /// A tarball update whose daemon did not answer was switched back.
+    RolledBack,
+    /// The daemon did not answer, and no switch of this run can be undone.
+    DaemonFailed,
+}
+
+impl Outcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Outcome::Ok => "ok",
+            Outcome::DaemonUnmanaged => "daemon_unmanaged",
+            Outcome::VersionMismatch => "version_mismatch",
+            Outcome::RolledBack => "rolled_back",
+            Outcome::DaemonFailed => "daemon_failed",
+        }
+    }
 }
 
 /// What `status` prints.
@@ -174,6 +231,10 @@ impl Event {
     pub fn exit_code(&self) -> u8 {
         match self {
             Event::Failed { .. } => 1,
+            Event::Restarted { outcome, .. } => match outcome {
+                Outcome::Ok | Outcome::DaemonUnmanaged => 0,
+                Outcome::VersionMismatch | Outcome::RolledBack | Outcome::DaemonFailed => 1,
+            },
             Event::Refused { .. } => 2,
             Event::Busy => 3,
             _ => 0,

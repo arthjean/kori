@@ -35,6 +35,16 @@ pub enum Command {
     Download,
     /// Switch a tarball install to a staged version.
     Apply(semver::Version),
+    /// Wait for the window to exit, optionally apply a staged version,
+    /// restart `korid`, prove it runs this release, and reopen the window.
+    /// The arguments are a contract between releases: an older window spawns
+    /// a newer `kori-update` with them.
+    Restart {
+        wait_pid: u32,
+        apply: Option<semver::Version>,
+    },
+    /// Go back to the newest installed version below the live one.
+    Rollback,
 }
 
 impl Command {
@@ -42,7 +52,11 @@ impl Command {
     /// so runs only while it holds the run lock.
     pub fn needs_lock(&self) -> bool {
         match self {
-            Command::Check { .. } | Command::Download | Command::Apply(_) => true,
+            Command::Check { .. }
+            | Command::Download
+            | Command::Apply(_)
+            | Command::Restart { .. }
+            | Command::Rollback => true,
             // Offline and limited to its own file, written by an atomic rename;
             // or, for `status`, reading only.
             Command::VerifyRelease(_)
@@ -70,6 +84,14 @@ impl Command {
             Command::Status => vec!["status".into()],
             Command::Download => vec!["download".into()],
             Command::Apply(version) => vec!["apply".into(), version.to_string()],
+            Command::Restart { wait_pid, apply } => {
+                let mut words = vec!["restart".into(), "--wait-pid".into(), wait_pid.to_string()];
+                if let Some(version) = apply {
+                    words.extend(["--apply".into(), version.to_string()]);
+                }
+                words
+            }
+            Command::Rollback => vec!["rollback".into()],
         }
     }
 
@@ -86,6 +108,15 @@ impl Command {
             Command::Status,
             Command::Download,
             Command::Apply(semver::Version::new(99, 0, 0)),
+            Command::Restart {
+                wait_pid: 4242,
+                apply: None,
+            },
+            Command::Restart {
+                wait_pid: 4242,
+                apply: Some(semver::Version::new(99, 0, 0)),
+            },
+            Command::Rollback,
         ]
     }
 }
@@ -105,6 +136,15 @@ pub fn parse(words: &[&str]) -> Option<Invocation> {
         ["download"] => Command::Download,
         // A version, never a path: it names a directory under lib/kori.
         ["apply", version] => Command::Apply(semver::Version::parse(version).ok()?),
+        ["restart", "--wait-pid", pid] => Command::Restart {
+            wait_pid: pid.parse().ok()?,
+            apply: None,
+        },
+        ["restart", "--wait-pid", pid, "--apply", version] => Command::Restart {
+            wait_pid: pid.parse().ok()?,
+            apply: Some(semver::Version::parse(version).ok()?),
+        },
+        ["rollback"] => Command::Rollback,
         _ => return None,
     };
     Some(Invocation::Run(command))
@@ -126,9 +166,11 @@ mod tests {
             Command::Status => 4,
             Command::Download => 5,
             Command::Apply(_) => 6,
+            Command::Restart { .. } => 7,
+            Command::Rollback => 8,
         }
     }
-    const VARIANTS: usize = 7;
+    const VARIANTS: usize = 9;
 
     #[test]
     fn the_samples_cover_every_command() {
@@ -145,6 +187,36 @@ mod tests {
             let arguments = command.arguments();
             let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
             assert_eq!(parse(&words), Some(Invocation::Run(command)));
+        }
+    }
+
+    /// The words a window of any release spawns the orchestrator with. They
+    /// are written out here rather than built from `arguments`, so a change
+    /// to the parser that an older window would trip over fails this test.
+    #[test]
+    fn restart_arguments_are_a_contract_between_releases() {
+        assert_eq!(
+            parse(&["restart", "--wait-pid", "1234"]),
+            Some(Invocation::Run(Command::Restart {
+                wait_pid: 1234,
+                apply: None
+            }))
+        );
+        assert_eq!(
+            parse(&["restart", "--wait-pid", "1234", "--apply", "1.2.3"]),
+            Some(Invocation::Run(Command::Restart {
+                wait_pid: 1234,
+                apply: Some(semver::Version::new(1, 2, 3))
+            }))
+        );
+        for bad in [
+            &["restart"][..],
+            &["restart", "--wait-pid"],
+            &["restart", "--wait-pid", "-1"],
+            &["restart", "--wait-pid", "12", "--apply", "../1.2.3"],
+            &["restart", "--apply", "1.2.3", "--wait-pid", "12"],
+        ] {
+            assert_eq!(parse(bad), None, "{bad:?}");
         }
     }
 

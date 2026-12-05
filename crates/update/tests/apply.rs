@@ -437,3 +437,51 @@ fn a_tarball_apply_killed_at_any_step_leaves_a_working_version() {
 fn a_legacy_apply_killed_at_any_step_leaves_a_working_version() {
     killed_at_every_step("apply-kill-legacy", &legacy_install, true);
 }
+
+/// The orchestrator of a legacy install: `download` moves the flat files into
+/// the versioned layout at their own version first, so nothing the operator
+/// runs changes version, and the `kori-update` it stages finds `current` and
+/// detects a tarball install it can `restart --apply`.
+#[test]
+fn download_adopts_a_legacy_install_so_its_orchestrator_can_apply() {
+    let sandbox = Sandbox::new("apply-legacy-orchestrator");
+    legacy_install(&sandbox);
+    assert_eq!(sandbox.kori_version(), format!("kori {RUNNING}"));
+    stage(&sandbox);
+
+    assert_eq!(sandbox.kori_version(), format!("kori {RUNNING}"));
+    assert_eq!(current(&sandbox), Path::new(RUNNING));
+    for binary in ["kori", "korid", "korictl", "kori-update"] {
+        let link = std::fs::read_link(sandbox.prefix().join("bin").join(binary)).unwrap();
+        assert_eq!(
+            link,
+            Path::new("../lib/kori/current/bin").join(binary),
+            "{binary}"
+        );
+    }
+
+    // The staged orchestrator, this build standing in for 99.0.0's.
+    let orchestrator = lib(&sandbox).join(NEXT).join("bin/kori-update");
+    std::fs::copy(env!("CARGO_BIN_EXE_kori-update"), &orchestrator).unwrap();
+    let run = Run::from(
+        sandbox
+            .command_for(&orchestrator)
+            .arg("status")
+            .output_retry()
+            .unwrap(),
+    );
+    let status = run.assert_event("status");
+    assert_eq!(status["method"], "tarball");
+    assert_eq!(status["route"], "self");
+
+    let run = Run::from(
+        sandbox
+            .command_for(&orchestrator)
+            .args(["apply", NEXT])
+            .output_retry()
+            .unwrap(),
+    );
+    let event = run.assert_event("applied");
+    assert_eq!(event["from"], RUNNING);
+    assert_eq!(sandbox.kori_version(), format!("kori {NEXT}"));
+}

@@ -22,8 +22,10 @@ mod install;
 mod keys;
 mod local;
 mod manifest;
+mod restart;
 mod stage;
 mod switch;
+mod systemd;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -65,6 +67,14 @@ Commands:
                             lines, then \"downloaded\".
   apply <version>           Switch a tarball install to a downloaded version
                             in one atomic step, keeping the previous one.
+  restart --wait-pid <pid> [--apply <version>]
+                            Wait for the window <pid> to exit, apply
+                            <version> if given, restart korid through
+                            systemd, check it answers with this version, roll
+                            a tarball update back if it does not, and reopen
+                            the window. Logs to $XDG_STATE_HOME/kori/update.log.
+  rollback                  Switch a tarball install back to the newest
+                            version below the live one and restart korid.
   --version                 Print the version.
 
 Exit status: 0 done, 1 failed, 2 refused (the release could not be trusted),
@@ -194,6 +204,22 @@ fn execute(
             context().map(|context| Event::Status(Box::new(context.install().status(VERSION))))
         }
         Command::Download => context().map(|context| download(&context, out, err)),
+        Command::Restart { wait_pid, apply } => context().map(|context| {
+            restart::restart(
+                &restart::Restart {
+                    dirs: &context.dirs,
+                    install: &context.install(),
+                    system_root: &context.system_root,
+                    version: VERSION,
+                    wait_pid: *wait_pid,
+                    apply: apply.as_ref(),
+                },
+                err,
+            )
+        }),
+        Command::Rollback => {
+            context().map(|context| restart::rollback(&context.dirs, &context.install(), err))
+        }
         Command::Apply(version) => context().map(|context| {
             switch::apply(&switch::Apply {
                 dirs: &context.dirs,
@@ -235,7 +261,7 @@ fn check(dirs: &Dirs, err: &mut dyn Write) -> Event {
             version: release.version.to_string(),
         },
         Ok(Latest::NotNewer(version)) => Event::UpToDate { version },
-        Err(event) => event,
+        Err(event) => *event,
     }
 }
 
@@ -247,19 +273,20 @@ enum Latest {
     NotNewer(String),
 }
 
-/// Fetches and verifies the latest release, or the event that ends the run.
-fn latest(client: &Client, feed: &Feed, err: &mut dyn Write) -> Result<Latest, Event> {
+/// Fetches and verifies the latest release, or the event that ends the run,
+/// boxed because `restarted` makes an `Event` large.
+fn latest(client: &Client, feed: &Feed, err: &mut dyn Write) -> Result<Latest, Box<Event>> {
     let keys = keys::trusted(err).map_err(failed)?;
     // The signature first: a release without one is not a release this client
     // will act on, so its manifest is not even requested.
     let signature = match client.fetch(feed, SIGNATURE) {
         Ok(bytes) => bytes,
-        Err(FetchError::NotFound) => return Err(Event::NoRelease),
-        Err(error) => return Err(fetch_event(error)),
+        Err(FetchError::NotFound) => return Err(Event::NoRelease.into()),
+        Err(error) => return Err(fetch_event(error).into()),
     };
     let sums = match client.fetch(feed, SUMS) {
         Ok(bytes) => bytes,
-        Err(error) => return Err(fetch_event(error)),
+        Err(error) => return Err(fetch_event(error).into()),
     };
     let release =
         manifest::verify(&sums, &signature, &keys).map_err(|reason| Event::Refused { reason })?;
@@ -284,8 +311,16 @@ fn download(context: &Context, out: &mut dyn Write, err: &mut dyn Write) -> Even
     let release = match latest(&client, &feed, err) {
         Ok(Latest::Newer(release)) => release,
         Ok(Latest::NotNewer(version)) => return Event::UpToDate { version },
-        Err(event) => return event,
+        Err(event) => return *event,
     };
+    // A flat install moves into the versioned layout first, at its own
+    // version, so `kori --version` does not change: the orchestrator staged
+    // next to it then finds `current`, and detects a tarball install.
+    if install.method == event::Method::TarballLegacy
+        && let Err(reason) = switch::adopt(&root, VERSION)
+    {
+        return failed(reason);
+    }
     let mut fetch = |asset: &str, sink: &mut feed::Sink<'_>| -> Result<(), Failure> {
         client
             .download(&feed, asset, stage::MAX_ARTIFACT_BYTES, sink)

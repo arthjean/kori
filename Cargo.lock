@@ -3226,6 +3226,7 @@ name = "kori-update"
 version = "0.1.1"
 dependencies = [
  "flate2",
+ "kori-core",
  "minisign-verify",
  "ring",
  "rustix 1.1.6",
@@ -3236,6 +3237,7 @@ dependencies = [
  "tar",
  "toml 1.1.6+spec-1.1.0",
  "ureq",
+ "zbus",
 ]
 
 [[package]]

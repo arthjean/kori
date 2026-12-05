@@ -5,7 +5,9 @@
 //!
 //! Three faults cannot be produced on demand from outside the process: a disk
 //! filling up at a chosen byte, a kill between two chosen filesystem
-//! operations, and a `/usr` that is not this machine's. Each has a variable
+//! operations, and a `/usr` that is not this machine's. A fourth variable
+//! shortens the restart's validation window, which a test of a daemon that
+//! never answers would otherwise wait out in full. Each has a variable
 //! here, compiled only under `debug_assertions` like the test keys in
 //! `keys.rs`, so a release binary neither reads them nor contains their names.
 
@@ -26,6 +28,11 @@ pub const NO_SPACE_VARIABLE: &str = "KORI_UPDATE_TEST_NO_SPACE_AFTER";
 #[cfg(debug_assertions)]
 pub const ABORT_VARIABLE: &str = "KORI_UPDATE_TEST_ABORT_AT";
 
+/// Replaces the validation window `restart` waits for the daemon, in
+/// milliseconds, so a test of a daemon that never answers does not wait 20 s.
+#[cfg(debug_assertions)]
+pub const VALIDATION_VARIABLE: &str = "KORI_UPDATE_TEST_VALIDATION_MS";
+
 #[cfg(debug_assertions)]
 fn number(variable: &str) -> Option<u64> {
     std::env::var(variable).ok()?.parse().ok()
@@ -40,6 +47,16 @@ pub fn system_root() -> PathBuf {
         return root;
     }
     PathBuf::from("/")
+}
+
+/// The window `restart` gives the restarted daemon: `window` in a release
+/// build.
+pub fn validation_window(window: std::time::Duration) -> std::time::Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = number(VALIDATION_VARIABLE) {
+        return std::time::Duration::from_millis(ms);
+    }
+    window
 }
 
 /// Marks the end of one filesystem operation of `apply`.

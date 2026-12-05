@@ -12,11 +12,14 @@ build = "build.rs"
 name = "kori-update"
 path = "src/main.rs"
 
-# No workspace crate is linked. The window and the daemon each keep a
-# per-process network guarantee (`NoNetwork` in the window, `AF_UNIX` only for
-# `korid`), and they keep it because the network code lives in this binary and
-# nowhere they could reach it; `tests/dependency_graph.rs` holds both edges.
+# Only kori-core is linked, the one crate every client of korid links, so the
+# orchestrator speaks the protocol of its own release when it asks the
+# restarted daemon `Hello`. The window and the daemon each keep a per-process
+# network guarantee (`NoNetwork` in the window, `AF_UNIX` only for `korid`),
+# and they keep it because the network code lives in this binary and nowhere
+# they could reach it; `tests/dependency_graph.rs` holds both edges.
 [dependencies]
+kori-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
@@ -52,7 +55,14 @@ flate2 = "1.1"
 # Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, the workspace's own
 # pin. Asks access(2) whether the install directory is writable, which a mode
 # bit read from metadata cannot answer for ACLs or a read-only mount.
-rustix.workspace = true
+# `event` adds poll(2), which waits on the pidfd of the window `restart`
+# outlives.
+rustix = { workspace = true, features = ["event"] }
+# MIT, already in the graph at this version through gpui (oo7, ashpd), with
+# the same default features. Restarts korid through systemd's D-Bus API rather
+# than a `systemctl` subprocess and a PATH lookup. Rust 1.87, under the
+# workspace's 1.90 floor.
+zbus = "5.19"
 
 [lints]
 workspace = true

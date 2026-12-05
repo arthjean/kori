@@ -102,6 +102,15 @@ fn run(job: &Apply<'_>) -> Result<Event, Failure> {
     if from != to {
         prune(&lib, &from, &to);
     }
+    // A version a rollback left behind goes with the next update that works.
+    if let Some(failed) = local::failed_version(job.dirs)
+        && failed != from
+        && failed != to
+    {
+        let _ = std::fs::remove_dir_all(lib.join(&failed));
+        step();
+        local::clear_failed_version(job.dirs)?;
+    }
 
     Ok(Event::Applied {
         from,
@@ -109,6 +118,54 @@ fn run(job: &Apply<'_>) -> Result<Event, Failure> {
         unit_changed,
         root_command,
     })
+}
+
+/// Moves a flat install into the versioned layout at `running`, the version
+/// of the flat files, and links every stable path through `current`, which
+/// then names that same version: `kori --version` does not change. `download`
+/// runs it first on a legacy install, so the orchestrator it stages finds
+/// `current` and detects a tarball install.
+pub fn adopt(root: &Path, running: &str) -> Result<(), Failure> {
+    migrate(root, &lib_dir(root), running)?;
+    ensure_links(root)
+}
+
+/// Points `current` back at `version`, an installed directory, and restores
+/// that version's unit. What a rollback does to the files; restarting the
+/// daemon is the caller's.
+pub fn switch_back(dirs: &Dirs, root: &Path, version: &str) -> Result<(), Failure> {
+    let lib = lib_dir(root);
+    let target = lib.join(version);
+    if !target.join("bin/korid").exists() {
+        return Err(Failure::NoPreviousVersion);
+    }
+    relink(&lib.join("current"), Path::new(version))?;
+    rewrite_unit(dirs, root, &target, version)?;
+    Ok(())
+}
+
+/// The newest installed version below the live one, which `rollback` goes
+/// back to.
+pub fn previous_version(root: &Path) -> Option<String> {
+    let lib = lib_dir(root);
+    let live = Version::parse(std::fs::read_link(lib.join("current")).ok()?.to_str()?).ok()?;
+    std::fs::read_dir(&lib)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter(|entry| entry.path().join("bin/korid").exists())
+        .filter_map(|entry| Version::parse(entry.file_name().to_str()?).ok())
+        .filter(|version| version.cmp_precedence(&live).is_lt())
+        .max_by(|a, b| a.cmp_precedence(b))
+        .map(|version| version.to_string())
+}
+
+/// The version `current` names.
+pub fn live_version(root: &Path) -> Option<String> {
+    std::fs::read_link(lib_dir(root).join("current"))
+        .ok()?
+        .to_str()
+        .map(str::to_owned)
 }
 
 /// Replaces `path` with a symlink to `target` through a rename in the same

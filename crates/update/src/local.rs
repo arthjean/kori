@@ -198,6 +198,89 @@ pub fn record_apply(dirs: &Dirs, applied: &Applied) -> Result<(), Failure> {
     write_state(dirs, &state)
 }
 
+/// How a `restart` or a `rollback` ended, as `update.json` keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    pub outcome: &'static str,
+    /// The version the restarted daemon had to report.
+    pub expected: String,
+    /// What it reported, when it answered.
+    pub daemon_version: Option<String>,
+    /// Why validation failed or the daemon was not restarted.
+    pub reason: Option<&'static str>,
+    /// The switch this restart validated, when it made one.
+    pub switch: Option<(String, String)>,
+    /// How long the window took to exit, in milliseconds.
+    pub waited_ms: Option<u64>,
+    /// The root commands for a changed device rule, which the reopened
+    /// window shows: the `restarted` line carrying them may reach no reader.
+    pub root_command: Option<String>,
+}
+
+/// Records how a restart ended. A rollback also names the version that failed,
+/// which the next successful `apply` removes.
+pub fn record_outcome(dirs: &Dirs, ended: &Ended) -> Result<(), Failure> {
+    let mut state = read_state(dirs);
+    for key in ["daemon_version", "reason", "waited_ms", "root_command"] {
+        state.remove(key);
+    }
+    state.insert("outcome".to_owned(), ended.outcome.into());
+    state.insert("expected_version".to_owned(), ended.expected.clone().into());
+    state.insert("outcome_at".to_owned(), now().into());
+    if let Some(version) = &ended.daemon_version {
+        state.insert("daemon_version".to_owned(), version.clone().into());
+    }
+    if let Some(reason) = ended.reason {
+        state.insert("reason".to_owned(), reason.into());
+    }
+    if let Some(waited) = ended.waited_ms {
+        state.insert("waited_ms".to_owned(), waited.into());
+    }
+    if let Some(command) = &ended.root_command {
+        state.insert("root_command".to_owned(), command.clone().into());
+    }
+    if let Some((from, to)) = &ended.switch {
+        state.insert("from".to_owned(), from.clone().into());
+        state.insert("to".to_owned(), to.clone().into());
+        if ended.outcome == "rolled_back" {
+            state.insert("failed_version".to_owned(), to.clone().into());
+        }
+    }
+    write_state(dirs, &state)
+}
+
+/// The version a rollback left behind, until an `apply` removes it.
+pub fn failed_version(dirs: &Dirs) -> Option<String> {
+    read_state(dirs)
+        .get("failed_version")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// Forgets the failed version once its directory is gone.
+pub fn clear_failed_version(dirs: &Dirs) -> Result<(), Failure> {
+    let mut state = read_state(dirs);
+    if state.remove("failed_version").is_some() {
+        write_state(dirs, &state)?;
+    }
+    Ok(())
+}
+
+/// Appends one line to `$XDG_STATE_HOME/kori/update.log` and to `err`.
+/// `restart` outlives the window that spawned it, so its stdout and stderr
+/// may lead nowhere; the log is what an operator reads afterwards.
+pub fn log(dirs: &Dirs, err: &mut dyn Write, line: &str) {
+    let _ = writeln!(err, "kori-update: {line}");
+    let _ = std::fs::create_dir_all(&dirs.state);
+    if let Ok(mut file) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dirs.state.join("update.log"))
+    {
+        let _ = writeln!(file, "{} {line}", now());
+    }
+}
+
 fn write_state(
     dirs: &Dirs,
     state: &serde_json::Map<String, serde_json::Value>,
