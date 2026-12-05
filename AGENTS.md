@@ -231,6 +231,12 @@ the glass rather than asserted to. Neither extracts pixels from the other.
   `docs/update-restart-validation.json`, re-measured with
   `scripts/measure-restart.sh` (restarts spaced, because systemd refuses a
   sixth start inside 10 s)
+- Where packagekitd, running as root under SELinux, can read a package the
+  operator downloaded, which `kori-update install` compiles its staging
+  directory from: `docs/packagekit-install-files-probe.json`, re-measured
+  with `scripts/probe-packagekit.py` (one D-Bus connection, because
+  PackageKit refuses a transaction to any connection but its creator, which
+  rules out `busctl`)
 - What each write probe sent and what the operator saw: `docs/lcd-write-probe-2.0.0.json`,
   `docs/rgb-write-probe-1.5.0-fixed-and-off.json`,
   `docs/rgb-write-probe-1.5.0-with-effects.json`,

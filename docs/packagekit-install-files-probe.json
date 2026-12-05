@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "measured_at": "2026-12-05T14:49:53+0100",
+  "os": "Fedora Linux 45 (Workstation Edition)",
+  "kernel": "7.3.6-300.fc45.x86_64",
+  "selinux": "Enforcing",
+  "packagekit": {
+    "version": "1.4.1",
+    "backend": "dnf5"
+  },
+  "package": "kori-0.1.1-1.x86_64.rpm",
+  "transaction_flags": 4,
+  "hints": [
+    "interactive=true"
+  ],
+  "audit_source": "journalctl _TRANSPORT=audit --grep AVC (ausearch needs root)",
+  "results": [
+    {
+      "path": "/home/arthur/.cache/kori/updates/0.1.1/kori-0.1.1-1.x86_64.rpm",
+      "transaction": "/39606_ecdbedba",
+      "call_error": null,
+      "finished_exit": 1,
+      "finished_exit_name": "success",
+      "runtime_ms": 1126,
+      "error_codes": [],
+      "packages": [
+        {
+          "info": 11,
+          "package_id": "kori;0.1.1-1;x86_64;@commandline"
+        }
+      ],
+      "avc_denials": [],
+      "succeeded": true,
+      "location": "$XDG_CACHE_HOME/kori/updates",
+      "selinux_label": "unconfined_u:object_r:cache_home_t:s0"
+    },
+    {
+      "path": "/run/user/1000/kori/updates/0.1.1/kori-0.1.1-1.x86_64.rpm",
+      "transaction": "/39607_ceabbcde",
+      "call_error": null,
+      "finished_exit": 1,
+      "finished_exit_name": "success",
+      "runtime_ms": 581,
+      "error_codes": [],
+      "packages": [
+        {
+          "info": 11,
+          "package_id": "kori;0.1.1-1;x86_64;@commandline"
+        }
+      ],
+      "avc_denials": [],
+      "succeeded": true,
+      "location": "$XDG_RUNTIME_DIR/kori/updates",
+      "selinux_label": "unconfined_u:object_r:user_tmp_t:s0"
+    }
+  ],
+  "staging_dir": "$XDG_CACHE_HOME/kori/updates"
+}
