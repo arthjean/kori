@@ -19,6 +19,8 @@
 | 1.11 | 2026-12-05 | Arthur Jean | EP-004 implemented: US-013 run on Fedora 45 (`docs/packagekit-install-files-probe.json`): both locations read with no AVC, `staging_dir` is the cache; the probe goes through one D-Bus connection, not `busctl`, which PackageKit refuses ("sender does not match"), and reads AVC records from the journal, since `ausearch` needs root; A3 and A7 settled, A6 narrowed; `download --package` and `install` exist; `manual`, `cancelled` and a PackageKit `failed` exit 1; the Definition of Done is run from a terminal until US-019 gives the window its spawn, with PackageKit masked rather than stopped, because the bus restarts a stopped one on demand |
 | 1.12 | 2026-12-05 | Arthur Jean | EP-004 reviewed: US-013 and US-014 certified after one fix: `install` believed a `Finished` or `ErrorCode` from any peer on the system bus, whose default policy lets anyone emit a signal on any path, so a forged `Finished` success reported `installed` and deleted the verified package; it now listens only to the unique name owning `org.freedesktop.PackageKit` and calls that name, and a packagekitd leaving the bus mid-transaction ends in `failed` instead of a wait that held the run lock forever. Two findings left open under Open Questions; the epic stays in review until the operator runs its Definition of Done |
 | 1.13 | 2026-12-05 | Arthur Jean | EP-004 certified: the Definition of Done run on the development machine (`docs/packagekit-update-dod.json`): an `.rpm` install of 0.1.1 reached 0.1.2 through one polkit prompt and US-010's restart, and with PackageKit masked the printed `sudo dnf install` command installed 0.1.2; A6 settled; two findings from that run recorded under Open Questions |
+| 1.14 | 2026-12-05 | Arthur Jean | EP-005 implemented: proven criteria ticked; three transition rows added; the restart outcome travels in `status.last_outcome` with a window-owned seen mark; a due check does not spin the button; the popover replaces the tooltip; `notes` serves the latest release only; glyph `rotate-clockwise`; sentences added for failures and outcomes the tables had no row for; Settings captures and the ten states recorded under `docs/screenshots/` |
+| 1.15 | 2026-12-05 | Arthur Jean | EP-005 certified by review, after three fixes: `notes` no longer takes the run lock, because the popover runs it on hover or focus and the download or restart clicked next answered `busy` (a restart's `busy` reached a window that had already quit, so nothing restarted); a stale signal in `Ready` keeps `Ready`, whose restart is the only one that passes `--apply`; "Restart Kori" is not offered while a step runs, and a restart confirmed while the window's own daily check holds the lock waits for it to end. An operator's `rollback` no longer reads as a failed update. Two findings left open under Open Questions |
 
 ## Problem Statement
 
@@ -253,6 +255,10 @@ The window's state is derived only from these events (US-015). Every event line 
 | exit without a final event | any running state | `Failed { context of the step, reason: updater_crashed }` |
 | stale signal from the daemon link (US-016) | any state except `Downloading` and `Installing` | `RestartNeeded` |
 | stale signal received during `Downloading` or `Installing` | the step's final event | `RestartNeeded`, unless that event leads to `Ready` |
+
+*1.14 (EP-005):* three rows were added where the table left a reachable pair undecided: `up_to_date` during a download (the release was withdrawn) goes to `UpToDate { detail: none }`; a click on `Failed { install }` spawns `install` again and goes to `Installing { percent: null }`; a stale signal in `Unavailable` is ignored, since nothing could restart. `available` carries no `route`: the window reads it from `status`.
+
+*1.15 (EP-005 review):* a stale signal in `Ready` leaves `Ready`, as the last row already decides for a step that ends in `Ready`: its restart ends the staleness too, and it is the only restart that passes `--apply`, so `RestartNeeded` would have restarted onto the old version and dropped the staged one.
 
 ## Epics & User Stories
 
@@ -620,6 +626,7 @@ A `.deb` or `.rpm` install updates from the window: Kori downloads and verifies 
 The window shows the update state in one button beside the Settings gear, drives `kori-update` from it, and offers a restart whenever the running processes are stale.
 
 **Definition of Done:** each of the ten states of US-015 is reachable in the window against a fixture feed, and is captured under `docs/screenshots/` as the UI quality gates require. The flow from a check to the restart completes by keyboard alone.
+  - *1.14: the ten states were reached in the release binary with a stand-in `kori-update` beside it and captured as `docs/screenshots/update-*.png`, with the confirmation, Ready at 1280x720, at 200% and under X11; the keyboard run is `the_flow_from_a_check_to_the_restart_completes_by_keyboard`.*
 
 #### US-015: Update state model and updater process
 **Description:** As the window, I want a pure state machine fed by `kori-update`'s JSON lines, so that the button's state is always derived from the updater and testable without a display.
@@ -628,13 +635,15 @@ The window shows the update state in one button beside the Settings gear, drives
 **Dependencies:** Blocked by US-003, US-007
 
 **Acceptance Criteria:**
-- [ ] Given the reducer, when unit tests feed each event to each state, then each row of Update State Transitions yields its listed next state, and any pair absent from the table leaves the state unchanged.
-- [ ] Given `kori-update` running, when the window waits for it, then its stdout is read off the UI thread.
-- [ ] Given `kori-update` running for 5 s in a test, when frame timestamps are compared, then no gap exceeds 100 ms (L6).
-- [ ] Given a line with an unknown `event`, or a `schema` other than 1, when parsed, then it is logged and the state does not change.
-- [ ] Given `kori-update` absent from the stable path, when the window starts, then the state is `Unavailable` with reason "The updater is not installed."
-- [ ] Given `kori-update` exiting non-zero without a final event, when it ends, then the state is `Failed` with the step's context and reason `updater_crashed`.
-- [ ] Given `auto_check` on, when the window starts and then every hour while it stays open, then `kori-update check --if-due` runs.
+- [x] Given the reducer, when unit tests feed each event to each state, then each row of Update State Transitions yields its listed next state, and any pair absent from the table leaves the state unchanged.
+  - *1.14: three rows added to the table (see the note under it). `available` carries no route, so the window takes the route from `status` (`crates/app/src/update/mod.rs`, `route_of`).*
+- [x] Given `kori-update` running, when the window waits for it, then its stdout is read off the UI thread.
+- [x] Given `kori-update` running for 5 s in a test, when frame timestamps are compared, then no gap exceeds 100 ms (L6).
+- [x] Given a line with an unknown `event`, or a `schema` other than 1, when parsed, then it is logged and the state does not change.
+- [x] Given `kori-update` absent from the stable path, when the window starts, then the state is `Unavailable` with reason "The updater is not installed."
+- [x] Given `kori-update` exiting non-zero without a final event, when it ends, then the state is `Failed` with the step's context and reason `updater_crashed`.
+- [x] Given `auto_check` on, when the window starts and then every hour while it stays open, then `kori-update check --if-due` runs.
+  - *1.14: a due check does not turn the button to `Checking`; it moves the state only when it brings a result, so a `skipped` run leaves nothing on screen.*
 
 #### US-016: Stale detection and restart outcomes
 **Description:** As the operator, I want the window to notice when it or the daemon no longer matches the installed version, and to tell me how the last restart went, so that a terminal upgrade or a rollback never goes unnoticed.
@@ -643,12 +652,14 @@ The window shows the update state in one button beside the Settings gear, drives
 **Dependencies:** Blocked by US-015, US-010
 
 **Acceptance Criteria:**
-- [ ] Given `Hello.daemon_version` different from the window's `CARGO_PKG_VERSION`, when the link reports it, then the state becomes `RestartNeeded`.
-- [ ] Given an `unsupported_protocol` refusal from the daemon, when the link reports it, then the state becomes `RestartNeeded`.
-- [ ] Given the canonical stable `kori` path resolving to a file other than the target of `/proc/self/exe`, when checked at start and after each `installed` event, then the state becomes `RestartNeeded`.
-- [ ] Given `method: source`, when the window starts, then the path comparison is skipped and only the version comparisons apply.
-- [ ] Given `update.json` holding an outcome not yet shown, when the window starts, then that outcome's message appears once in the button's tooltip and the outcome is marked shown.
-- [ ] Given an outcome already marked shown, when the window starts again, then it does not appear.
+- [x] Given `Hello.daemon_version` different from the window's `CARGO_PKG_VERSION`, when the link reports it, then the state becomes `RestartNeeded`.
+- [x] Given an `unsupported_protocol` refusal from the daemon, when the link reports it, then the state becomes `RestartNeeded`.
+- [x] Given the canonical stable `kori` path resolving to a file other than the target of `/proc/self/exe`, when checked at start and after each `installed` event, then the state becomes `RestartNeeded`.
+- [x] Given `method: source`, when the window starts, then the path comparison is skipped and only the version comparisons apply.
+- [x] Given `update.json` holding an outcome not yet shown, when the window starts, then that outcome's message appears once in the button's tooltip and the outcome is marked shown.
+  - *1.14: the outcome reaches the window through an additive `last_outcome` field of `status`, and the "shown" mark is a file the window owns, `$XDG_STATE_HOME/kori/update-seen`, so `update.json` keeps one writer. Sentences added for `ok` and `version_mismatch`, which Edge Cases has no row for.*
+  - *1.15: a `rolled_back` the operator asked for (`kori-update rollback`, reason `operator`) reads "Kori was rolled back to {v}.", not the failed-update row.*
+- [x] Given an outcome already marked shown, when the window starts again, then it does not appear.
 
 #### US-017: Render the button in the rail footer
 **Description:** As the operator, I want an icon button beside the Settings gear whose glyph shows the update state, so that I see at a glance whether Kori is current and what one click will do.
@@ -657,19 +668,20 @@ The window shows the update state in one button beside the Settings gear, drives
 **Dependencies:** Blocked by US-015
 
 **Acceptance Criteria:**
-- [ ] Given the rail footer (`crates/app/src/shell.rs:730-738`), when rendered, then the update button sits immediately before the Settings gear on the same row.
-- [ ] Given the button, when measured on a capture at 100%, then it is `RAIL_BUTTON` square with `RAIL_BUTTON_RADIUS` corners, like the gear.
-- [ ] Given hover, when the pointer enters the button, then it takes the gear's wash (`TEXT.alpha(NAV_WASH)`).
-- [ ] Given `Idle`, `UpToDate` or `Failed { context: check }`, when rendered, then the glyph is `refresh` at `RAIL_BUTTON_GLYPH` in `TEXT_MUTED`.
-- [ ] Given `Checking`, when rendered, then the `refresh` glyph rotates continuously.
-- [ ] Given `Checking` with reduced motion requested by the desktop, when rendered, then the glyph does not rotate.
-- [ ] Given `Available` or `Failed { context: download }`, when rendered, then the glyph is `download` with a dot at its top-right corner.
-- [ ] Given `Downloading` or `Installing` with a percent, when rendered, then a ring at the button's size fills to that percent around the `download` glyph.
-- [ ] Given `Downloading` or `Installing` with a `null` percent, when rendered, then the ring is a rotating arc.
-- [ ] Given `Ready`, `RestartNeeded` or `Failed { context: install }`, when rendered, then the glyph is `rotate-cw` with a check badge at its bottom-right corner.
-- [ ] Given `Unavailable`, when rendered, then the button is `ControlState::Disabled { reason }`.
-- [ ] Given the dot, the badge and the ring, when the contrast test runs over `theme.rs`, then each meets the threshold the test already applies to glyphs.
-- [ ] Given each new glyph SVG under the app assets, when `REUSE.toml` is read, then an annotation names the SVG's upstream copyright and licence.
+- [x] Given the rail footer (`crates/app/src/shell.rs:730-738`), when rendered, then the update button sits immediately before the Settings gear on the same row.
+- [x] Given the button, when measured on a capture at 100%, then it is `RAIL_BUTTON` square with `RAIL_BUTTON_RADIUS` corners, like the gear.
+- [x] Given hover, when the pointer enters the button, then it takes the gear's wash (`TEXT.alpha(NAV_WASH)`).
+- [x] Given `Idle`, `UpToDate` or `Failed { context: check }`, when rendered, then the glyph is `refresh` at `RAIL_BUTTON_GLYPH` in `TEXT_MUTED`.
+- [x] Given `Checking`, when rendered, then the `refresh` glyph rotates continuously.
+- [x] Given `Checking` with reduced motion requested by the desktop, when rendered, then the glyph does not rotate.
+- [x] Given `Available` or `Failed { context: download }`, when rendered, then the glyph is `download` with a dot at its top-right corner.
+- [x] Given `Downloading` or `Installing` with a percent, when rendered, then a ring at the button's size fills to that percent around the `download` glyph.
+- [x] Given `Downloading` or `Installing` with a `null` percent, when rendered, then the ring is a rotating arc.
+- [x] Given `Ready`, `RestartNeeded` or `Failed { context: install }`, when rendered, then the glyph is `rotate-cw` with a check badge at its bottom-right corner.
+  - *1.14: the Tabler glyph is named `rotate-clockwise`; `rotate-cw` is Lucide's name for the same drawing.*
+- [x] Given `Unavailable`, when rendered, then the button is `ControlState::Disabled { reason }`.
+- [x] Given the dot, the badge and the ring, when the contrast test runs over `theme.rs`, then each meets the threshold the test already applies to glyphs.
+- [x] Given each new glyph SVG under the app assets, when `REUSE.toml` is read, then an annotation names the SVG's upstream copyright and licence.
 
 #### US-018: Tooltip copy per state
 **Description:** As the operator, I want the tooltip to say what the button will do or what went wrong, so that the glyph is never the only signal.
@@ -678,17 +690,19 @@ The window shows the update state in one button beside the Settings gear, drives
 **Dependencies:** Blocked by US-017
 
 **Acceptance Criteria:**
-- [ ] Given `Idle`, when the tooltip shows, then it reads "Check for updates".
-- [ ] Given `Checking`, when the tooltip shows, then it reads "Checking for updates…".
-- [ ] Given `UpToDate { detail: none }`, when the tooltip shows, then it reads "Kori is up to date".
-- [ ] Given `UpToDate { detail: no_release }`, when the tooltip shows, then it reads "No signed release is available yet."
-- [ ] Given `Available`, when the tooltip shows, then it reads "Update {v} ready to download".
-- [ ] Given `Available { route: notify }`, when the tooltip shows, then it reads "Update {v} is available. Click to open the release page."
-- [ ] Given `Downloading`, when the tooltip shows, then it reads "Downloading update ({p}%)".
-- [ ] Given `Installing`, when the tooltip shows, then it reads "Installing update ({p}%)".
-- [ ] Given `Ready`, when the tooltip shows, then it reads "Update {v} downloaded. Click to restart and install."
-- [ ] Given `RestartNeeded`, when the tooltip shows, then it reads "Restart to finish update".
-- [ ] Given `Failed` or `Unavailable`, when the tooltip shows, then it reads the message of the matching row in Edge Cases & Error States.
+- [x] Given `Idle`, when the tooltip shows, then it reads "Check for updates".
+- [x] Given `Checking`, when the tooltip shows, then it reads "Checking for updates…".
+- [x] Given `UpToDate { detail: none }`, when the tooltip shows, then it reads "Kori is up to date".
+- [x] Given `UpToDate { detail: no_release }`, when the tooltip shows, then it reads "No signed release is available yet."
+- [x] Given `Available`, when the tooltip shows, then it reads "Update {v} ready to download".
+- [x] Given `Available { route: notify }`, when the tooltip shows, then it reads "Update {v} is available. Click to open the release page."
+- [x] Given `Downloading`, when the tooltip shows, then it reads "Downloading update ({p}%)".
+- [x] Given `Installing`, when the tooltip shows, then it reads "Installing update ({p}%)".
+  - *1.14: with a `null` percent both read "Downloading update…" and "Installing update…", rather than a made-up number.*
+- [x] Given `Ready`, when the tooltip shows, then it reads "Update {v} downloaded. Click to restart and install."
+- [x] Given `RestartNeeded`, when the tooltip shows, then it reads "Restart to finish update".
+- [x] Given `Failed` or `Unavailable`, when the tooltip shows, then it reads the message of the matching row in Edge Cases & Error States.
+  - *1.14: failures the table has no row for read "Could not download {v}. Click to retry.", "The system could not install {v}. Click to retry." and, for `updater_crashed`, "The updater stopped before it finished. Click to retry."*
 
 #### US-019: One click, one action
 **Description:** As the operator, I want each click to perform the action its state names, with a confirmation before any restart, so that nothing restarts my cooling daemon by surprise.
@@ -697,25 +711,26 @@ The window shows the update state in one button beside the Settings gear, drives
 **Dependencies:** Blocked by US-016, US-018, US-010, US-011, US-014
 
 **Acceptance Criteria:**
-- [ ] Given `Idle`, `UpToDate` or `Failed { context: check }`, when clicked, then `kori-update check` runs.
-- [ ] Given `Available { route: self }` or `Failed { context: download }`, when clicked, then `kori-update download` runs.
-- [ ] Given `Available { route: packagekit }`, when clicked, then `kori-update download --package` runs.
-- [ ] Given that package download, when it ends with `downloaded`, then `kori-update install` runs.
-- [ ] Given `Available { route: notify }`, when clicked, then `cx.open_url` opens `https://github.com/arthjean/kori/releases/tag/v{v}`.
-- [ ] Given `Ready` or `RestartNeeded`, when clicked, then a confirmation titled "Restart Kori to finish the update?" opens.
-- [ ] Given that confirmation, when shown, then its body reads "The window closes and the background service restarts on {v}."
-- [ ] Given that confirmation, when shown, then its buttons are "Restart" and "Not now".
-- [ ] Given "Restart" chosen in state `Ready` with route `self`, when the hand-off runs, then it passes `--apply <version>`.
-- [ ] Given "Restart" chosen in state `RestartNeeded`, when the hand-off runs, then it passes no `--apply`.
-- [ ] Given a restart request, when the window spawns the orchestrator, then it uses the `orchestrator` path from the last `downloaded` event, or the stable `kori-update` path when there is none.
+- [x] Given `Idle`, `UpToDate` or `Failed { context: check }`, when clicked, then `kori-update check` runs.
+- [x] Given `Available { route: self }` or `Failed { context: download }`, when clicked, then `kori-update download` runs.
+- [x] Given `Available { route: packagekit }`, when clicked, then `kori-update download --package` runs.
+- [x] Given that package download, when it ends with `downloaded`, then `kori-update install` runs.
+- [x] Given `Available { route: notify }`, when clicked, then `cx.open_url` opens `https://github.com/arthjean/kori/releases/tag/v{v}`.
+- [x] Given `Ready` or `RestartNeeded`, when clicked, then a confirmation titled "Restart Kori to finish the update?" opens.
+- [x] Given that confirmation, when shown, then its body reads "The window closes and the background service restarts on {v}."
+- [x] Given that confirmation, when shown, then its buttons are "Restart" and "Not now".
+- [x] Given "Restart" chosen in state `Ready` with route `self`, when the hand-off runs, then it passes `--apply <version>`.
+- [x] Given "Restart" chosen in state `RestartNeeded`, when the hand-off runs, then it passes no `--apply`.
+- [x] Given a restart request, when the window spawns the orchestrator, then it uses the `orchestrator` path from the last `downloaded` event, or the stable `kori-update` path when there is none.
   - *Moved from US-010 in 1.8, with the two below: this story is the first with a caller for the spawn.*
-- [ ] Given that spawn, when it happens, then its arguments are `restart --wait-pid <window pid>`, followed by `--apply <version>` when the state is `Ready` with route `self`.
-- [ ] Given that spawn, when the window exits, then the orchestrator keeps running, because it was started in its own process group.
-- [ ] Given "Not now", Escape or a click outside, when the confirmation closes, then no process is spawned.
-- [ ] Given `Checking`, `Downloading` or `Installing`, when clicked, then no process is spawned.
-- [ ] Given a `manual` event, when received, then the command is on the clipboard and the tooltip shows it.
-- [ ] Given focus on the button, when Enter or Space is pressed, then the click action for the current state runs.
-- [ ] Given Tab from the last rail destination, when pressed, then focus lands on the update button before the gear.
+- [x] Given that spawn, when it happens, then its arguments are `restart --wait-pid <window pid>`, followed by `--apply <version>` when the state is `Ready` with route `self`.
+- [x] Given that spawn, when the window exits, then the orchestrator keeps running, because it was started in its own process group.
+- [x] Given "Not now", Escape or a click outside, when the confirmation closes, then no process is spawned.
+- [x] Given `Checking`, `Downloading` or `Installing`, when clicked, then no process is spawned.
+- [x] Given a `manual` event, when received, then the command is on the clipboard and the tooltip shows it.
+- [x] Given focus on the button, when Enter or Space is pressed, then the click action for the current state runs.
+- [x] Given Tab from the last rail destination, when pressed, then focus lands on the update button before the gear.
+  - *1.14: the next stop after the button is "Restart Kori" inside the popover keyboard focus opened, then the gear, as in t3code. The confirmation opens with focus on "Not now" and keeps Tab between its two buttons.*
 
 #### US-020: Versions and release notes popover
 **Description:** As the operator, I want the button to show which versions are running and what the new release changes, so that I can decide when to update without opening a browser.
@@ -724,14 +739,18 @@ The window shows the update state in one button beside the Settings gear, drives
 **Dependencies:** Blocked by US-017, US-004
 
 **Acceptance Criteria:**
-- [ ] Given `kori-update notes <version>`, when it runs, then it downloads `RELEASE-NOTES.md` from that release and prints its text only if its SHA-256 matches the verified manifest.
-- [ ] Given a notes digest mismatch or a file larger than 64 KiB, when `notes` runs, then the event is `failed` and no text is printed.
-- [ ] Given keyboard focus on the button, or a pointer resting on it for 150 ms, when either settles, then a popover opens above the button.
-- [ ] Given the popover, when open, then it shows "Window {v}" and "Service {v}", or "Service not connected".
-- [ ] Given `Available` or `Ready`, when the popover opens, then it shows the verified notes as plain text, with no markup interpreted.
-- [ ] Given notes that are missing or refused, when the popover opens, then it shows the versions only.
-- [ ] Given the popover, when open, then it offers "Restart Kori", which opens the US-019 confirmation even with no update pending.
-- [ ] Given Escape inside the popover, when pressed, then it closes and does not reopen until focus leaves and returns.
+- [x] Given `kori-update notes <version>`, when it runs, then it downloads `RELEASE-NOTES.md` from that release and prints its text only if its SHA-256 matches the verified manifest.
+  - *1.14: `notes` serves only the latest release; any other version is `failed: not_latest`.*
+  - *1.15: `notes` does not take the run lock (it writes nothing). Holding it made the download or the restart clicked right after the popover opened answer `busy` (`tests/notes.rs`, `notes_run_beside_another_run_holding_the_lock`).*
+- [x] Given a notes digest mismatch or a file larger than 64 KiB, when `notes` runs, then the event is `failed` and no text is printed.
+- [x] Given keyboard focus on the button, or a pointer resting on it for 150 ms, when either settles, then a popover opens above the button.
+  - *1.14: the popover replaces the tooltip: it carries the US-018 sentence on its first line, as t3code disables its tooltip while the release notes popover is open.*
+- [x] Given the popover, when open, then it shows "Window {v}" and "Service {v}", or "Service not connected".
+- [x] Given `Available` or `Ready`, when the popover opens, then it shows the verified notes as plain text, with no markup interpreted.
+- [x] Given notes that are missing or refused, when the popover opens, then it shows the versions only.
+- [x] Given the popover, when open, then it offers "Restart Kori", which opens the US-019 confirmation even with no update pending.
+  - *1.15: not while `Checking`, `Downloading` or `Installing`: the orchestrator takes the run lock first and answers `busy` to a window already gone. A restart confirmed while the window's own daily check holds the lock waits for it to end, saying "Restarting once the update check ends…" (`a_restart_waits_for_the_lock_the_window_itself_holds`).*
+- [x] Given Escape inside the popover, when pressed, then it closes and does not reopen until focus leaves and returns.
 
 #### US-021: Settings and the network promise
 **Description:** As the operator, I want a setting that turns on the daily check, and Settings to describe the network behavior accurately, so that the promise I read matches what Kori does. The story also updates three documents:
@@ -743,13 +762,14 @@ The window shows the update state in one button beside the Settings gear, drives
 **Dependencies:** Blocked by US-015
 
 **Acceptance Criteria:**
-- [ ] Given Settings > Service, when shown, then an "Updates" block holds a segmented control labelled "Check for updates" with the options "Manually" and "Daily".
-- [ ] Given that control, when shown, then its value is the one `kori-update config` prints.
-- [ ] Given a choice in that control, when made, then `kori-update config --auto-check on|off` runs.
-- [ ] Given `kori-update` absent, when Settings shows the control, then it is `ControlState::Disabled { reason }`.
-- [ ] Given a failed write of the setting, when it occurs, then the control shows its previous value and the reason.
-- [ ] Given "Manually", when the Network fact (`settings.rs:69-72`) is shown, then it reads "No network request unless you check for updates. No listening TCP or UDP socket."
-- [ ] Given "Daily", when the Network fact is shown, then it reads "One check a day with GitHub for a signed release. No listening TCP or UDP socket."
+- [x] Given Settings > Service, when shown, then an "Updates" block holds a segmented control labelled "Check for updates" with the options "Manually" and "Daily".
+- [x] Given that control, when shown, then its value is the one `kori-update config` prints.
+- [x] Given a choice in that control, when made, then `kori-update config --auto-check on|off` runs.
+- [x] Given `kori-update` absent, when Settings shows the control, then it is `ControlState::Disabled { reason }`.
+  - *1.14: with no updater installed the Network fact reads "No network request, no listening TCP or UDP socket.", since nothing can check.*
+- [x] Given a failed write of the setting, when it occurs, then the control shows its previous value and the reason.
+- [x] Given "Manually", when the Network fact (`settings.rs:69-72`) is shown, then it reads "No network request unless you check for updates. No listening TCP or UDP socket."
+- [x] Given "Daily", when the Network fact is shown, then it reads "One check a day with GitHub for a signed release. No listening TCP or UDP socket."
 
 ## Open Questions
 
@@ -767,6 +787,8 @@ The window shows the update state in one button beside the Settings gear, drives
 - **Packages left in the cache (EP-004 review).** A package whose version is no longer above the running one (the operator upgraded from a terminal) is refused as `not_staged` but neither deleted nor forgotten, and a newer `download --package` replaces the record without removing the older version's directory. Each costs about 11 MB under `$XDG_CACHE_HOME/kori/updates/` until removed by hand. Pruning them belongs with the leftover sweep, which today removes only `.partial` files.
 - **A PackageKit install that fails once with no cause (EP-004 run).** The first real `install` of the Definition of Done obtained authorization, then dnf5's transaction run failed in 528 ms with an empty problem list (`TRANSACTION_ERROR` "Transaction failed: "); the identical second attempt, after packagekitd restarted, succeeded. That packagekitd had started while the `dnf` transaction installing N was still running its triggers, so the likeliest cause is a stale view of the rpm database, but dnf5 logs the run result at debug level only and it was not captured. `kori-update` reported it as specified and kept the package, so a retry works; the window's `Failed { install }` tooltip (US-018) is where to say so. Whether to retry once on code 16 is left until the cause is reproduced.
 - **`/usr/lib/kori/` outlives the package (EP-004 run, US-005).** The `.rpm` lists `/usr/lib/kori/install-method` but not its directory, so removing or downgrading below 0.1.1 leaves an empty `/usr/lib/kori/` behind (`rpm -qf` names no owner). A `type: dir` entry in `packaging/nfpm.yaml` would make the package own it; the `.deb` likely behaves the same and is unchecked.
+- **A restart outcome marked shown before it is seen (EP-005 review).** The window marks the outcome shown as soon as `status` reports it, and shows it as the popover's first line until the next action. A window closed without the popover ever opening loses it, a rollback included. Marking it when the popover first opens, or drawing a mark on the button while it waits, would close that.
+- **Every refusal reads as a bad signature (EP-005 review).** The window shows "The release signature did not verify. Nothing was installed." for every `refused`, whose reasons include `too_large`, `bad_manifest` and `version_mismatch`, as Edge Cases maps the event. The statement "nothing was installed" stays true; the cause named can be wrong.
 - **Prerelease tags (EP-001 review).** `release.yml` accepts a `1.3.0-rc.1` tag and publishes it without `--prerelease`, so it would become `latest` and every stable install would be offered it. Passing `--prerelease` for a version holding `-` keeps prereleases out of the feed.
 
 ## Files NOT to Modify
