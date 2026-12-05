@@ -8,14 +8,29 @@
 //! static facts an operator reads once, or quotes in a report. Each page is
 //! laid out in Paneflow's Settings grammar: a heading, then sections of cards.
 
-use gpui::{Div, SharedString, div, prelude::*};
+use gpui::{Context, Div, SharedString, div, prelude::*};
 
-use crate::components::eyebrow;
+use crate::components::{ControlState, eyebrow};
+use crate::shell::update::Run;
 use crate::shell::visible::configuration_fact;
 use crate::shell::{SettingsPage, Shell};
 use crate::theme::{META_SEPARATOR, PRODUCT_NAME, UNOFFICIAL_NOTICE};
 
-use super::{block, screen, setting_card, setting_row};
+use super::segment::{segment, segmented};
+use super::tab::SCREEN_TAB_BASE;
+use super::{block, screen, setting_card, setting_line, setting_row};
+
+/// The Network fact, by what the updater is set to do.
+pub const NETWORK_MANUAL: &str =
+    "No network request unless you check for updates. No listening TCP or UDP socket.";
+pub const NETWORK_DAILY: &str =
+    "One check a day with GitHub for a signed release. No listening TCP or UDP socket.";
+/// With no updater installed, nothing in Kori opens a network socket.
+pub const NETWORK_NONE: &str = "No network request, no listening TCP or UDP socket.";
+
+/// The two stops of the daily-check switch.
+const UPDATES_TAB_MANUAL: isize = SCREEN_TAB_BASE;
+const UPDATES_TAB_DAILY: isize = SCREEN_TAB_BASE + 1;
 
 /// How an operator exports diagnostics.
 ///
@@ -66,10 +81,7 @@ impl Shell {
             ("Daemon version".into(), version.into()),
             ("Configuration".into(), config.into()),
             ("Sampling".into(), sampling.into()),
-            (
-                "Network".into(),
-                "No network request, no listening TCP or UDP socket.".into(),
-            ),
+            ("Network".into(), self.network_fact().into()),
         ];
         for failure in self.link.failed_collectors() {
             facts.push((
@@ -80,7 +92,64 @@ impl Shell {
         facts
     }
 
-    pub(crate) fn settings(&self) -> Div {
+    /// What Kori sends over the network, as the updater is set up. A daily
+    /// check not yet read is the default, manual.
+    pub(crate) fn network_fact(&self) -> &'static str {
+        if self.update.setup.program.is_none() {
+            NETWORK_NONE
+        } else if self.update.auto_check == Some(true) {
+            NETWORK_DAILY
+        } else {
+            NETWORK_MANUAL
+        }
+    }
+
+    /// The Updates block: the daily check, set through `kori-update config`.
+    /// Whether the daily-check switch can act, and what it says if not: no
+    /// updater disables it, and a failed write keeps the value and says why.
+    pub(crate) fn updates_control(&self) -> ControlState {
+        if self.update.setup.program.is_none() {
+            ControlState::disabled(crate::update::copy::NOT_INSTALLED)
+        } else {
+            match &self.update.config_error {
+                Some(reason) => ControlState::error(reason.clone()),
+                None => ControlState::Enabled,
+            }
+        }
+    }
+
+    fn updates_block(&self, cx: &mut Context<Self>) -> Div {
+        let state = self.updates_control();
+        let enabled = !state.is_disabled();
+        let daily = self.update.auto_check == Some(true);
+        let mut segments = Vec::new();
+        for (value, label, tab) in [
+            (false, "Manually", UPDATES_TAB_MANUAL),
+            (true, "Daily", UPDATES_TAB_DAILY),
+        ] {
+            let id = format!("updates-{}", label.to_lowercase());
+            let choice = segment(id.clone(), label, None, daily == value, enabled, tab)
+                .debug_selector(move || id.clone());
+            segments.push(if enabled {
+                choice.on_click(cx.listener(move |shell, _, _, cx| {
+                    shell.run_updater(Run::SetConfig(value), cx);
+                }))
+            } else {
+                choice
+            });
+        }
+        block(
+            eyebrow("Updates"),
+            setting_card([setting_line(
+                "Check for updates",
+                state.message().cloned(),
+                segmented("updates-auto-check", segments),
+            )
+            .debug_selector(|| "settings-updates".to_string())]),
+        )
+    }
+
+    pub(crate) fn settings(&self, cx: &mut Context<Self>) -> Div {
         let rows = |facts: Vec<(SharedString, SharedString)>| {
             facts
                 .into_iter()
@@ -96,7 +165,8 @@ impl Shell {
             .child(block(
                 eyebrow("Connection"),
                 setting_card(rows(self.service_facts())),
-            )),
+            ))
+            .child(self.updates_block(cx)),
             SettingsPage::Devices => screen(
                 "Devices",
                 "Only the two allowlisted devices are ever opened.",

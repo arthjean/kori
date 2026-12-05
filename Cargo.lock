@@ -3160,7 +3160,9 @@ dependencies = [
  "kori-daemon",
  "kori-hardware-linux",
  "kori-lcd-renderer",
+ "serde",
  "serde_json",
+ "zbus",
 ]
 
 [[package]]

@@ -68,10 +68,16 @@ pub enum Icon {
     WindowRestore,
     /// Close, in the title bar.
     WindowClose,
+    /// The update button when a check is what a click does.
+    Refresh,
+    /// The update button when a download is what a click does.
+    Download,
+    /// The update button when a restart is what a click does.
+    RotateClockwise,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 21] = [
+    pub const ALL: [Icon; 24] = [
         Self::Check,
         Self::Selector,
         Self::ChartLine,
@@ -93,6 +99,9 @@ impl Icon {
         Self::WindowMaximize,
         Self::WindowRestore,
         Self::WindowClose,
+        Self::Refresh,
+        Self::Download,
+        Self::RotateClockwise,
     ];
 
     /// The asset path GPUI resolves for this icon.
@@ -119,6 +128,9 @@ impl Icon {
             Self::WindowMaximize => "icons/caption/square.svg",
             Self::WindowRestore => "icons/caption/copy-01.svg",
             Self::WindowClose => "icons/caption/cancel-01.svg",
+            Self::Refresh => "icons/refresh.svg",
+            Self::Download => "icons/download.svg",
+            Self::RotateClockwise => "icons/rotate-clockwise.svg",
         }
     }
 }
@@ -192,6 +204,18 @@ const ASSETS: &[(&str, &[u8])] = &[
     (
         "icons/sun-high.svg",
         include_bytes!("../assets/icons/sun-high.svg"),
+    ),
+    (
+        "icons/refresh.svg",
+        include_bytes!("../assets/icons/refresh.svg"),
+    ),
+    (
+        "icons/download.svg",
+        include_bytes!("../assets/icons/download.svg"),
+    ),
+    (
+        "icons/rotate-clockwise.svg",
+        include_bytes!("../assets/icons/rotate-clockwise.svg"),
     ),
     (
         "icons/caption/minus-sign.svg",

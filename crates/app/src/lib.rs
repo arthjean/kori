@@ -22,6 +22,7 @@ pub mod preview;
 pub mod shell;
 pub mod startup;
 pub mod theme;
+pub mod update;
 pub mod window_chrome;
 
 #[cfg(test)]

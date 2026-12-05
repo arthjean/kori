@@ -23,7 +23,10 @@ SPDX-License-Identifier = "GPL-3.0-or-later"
 
 # The icons are Tabler's, not this project's. They are kept byte-identical to
 # upstream rather than given an SPDX header, so the attribution here can be
-# checked against the source file it names.
+# checked against the source file it names. The update button's three glyphs
+# (`refresh.svg`, `download.svg`, `rotate-clockwise.svg`) are the outline files
+# of the `@tabler/icons` 3.44.0 npm package, whose LICENSE carries the same
+# copyright line.
 #
 # This table comes after the catch-all deliberately: REUSE 3.3 states that "if a
 # Covered File is covered by multiple [[annotations]] tables in the same

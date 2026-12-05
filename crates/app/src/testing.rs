@@ -223,3 +223,33 @@ pub(crate) fn wait_until(what: &str, limit: Duration, mut condition: impl FnMut(
         std::thread::sleep(Duration::from_millis(10));
     }
 }
+
+/// A socket whose daemon refuses every handshake with `unsupported_protocol`,
+/// as a daemon from another release than the window's does.
+pub(crate) fn refusing_daemon(name: &str) -> PathBuf {
+    use kori_core::ipc::{IpcError, Response, write_frame};
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "kori-app-refusal-{name}-{}-{}.sock",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut hello = String::new();
+            let _ = reader.read_line(&mut hello);
+            let refusal = Response::Error(IpcError::UnsupportedProtocol {
+                requested: 1,
+                supported: 999,
+            });
+            let mut writer = stream;
+            let _ = write_frame(&mut writer, &refusal);
+            let _ = writer.flush();
+        }
+    });
+    path
+}

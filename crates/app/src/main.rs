@@ -102,7 +102,18 @@ fn main() -> ExitCode {
                     window_min_size: Some(size(px(760.0), px(520.0))),
                     ..Default::default()
                 },
-                |window, cx| cx.new(|cx| Shell::new(feed, notifications, window, cx)),
+                |window, cx| {
+                    cx.new(|cx| {
+                        Shell::new(
+                            feed,
+                            notifications,
+                            kori_app::update::UpdaterSetup::from_env(),
+                            kori_app::update::Motion::from_desktop(),
+                            window,
+                            cx,
+                        )
+                    })
+                },
             );
 
             match window {

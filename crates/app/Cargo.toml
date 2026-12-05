@@ -15,9 +15,15 @@ path = "src/main.rs"
 kori-core.workspace = true
 kori-lcd-renderer.workspace = true
 gpui = "0.2.2"
+serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 futures = "0.3"
+# MIT, already in the graph at this version through gpui (ashpd, oo7), with
+# the same default features. Reads the desktop's reduced-motion preference
+# from the XDG desktop portal over the session bus, a Unix socket: GPUI 0.2.2
+# exposes no such preference of its own.
+zbus = "5.19"
 
 [dev-dependencies]
 # The picture fixtures: the compiled preview cannot be exercised without a real

@@ -48,6 +48,10 @@ cooling, so the hardware rules below outrank convenience.
   and the rest of `crates/core/src/profile.rs`. The daemon revalidates every
   client value; the client is not a trusted input.
 - Normal operation opens zero network sockets and makes zero network requests.
+  `kori-update` is the only binary that opens one, and only on an operator
+  action (the update button, or a run from a terminal) or the opt-in daily
+  check. `korid` and the window never do: the window keeps its offline HTTP
+  client and runs `kori-update` as a separate process.
 - Report an unproven capability as `Evidenced::Unknown` with the reason. Never
   fabricate a default to fill a gap, because a fabricated default is
   indistinguishable from a validated capability once it reaches a control.
@@ -139,6 +143,9 @@ crates/daemon          ownership, sampling, serialized writes, Unix IPC
 crates/app             GPUI window, holds no hardware handle
 crates/cli             korictl: JSON on stdout, stable exit codes, links
                        kori-core alone and validates no payload
+crates/update          kori-update: checks, verifies and stages a signed
+                       release, then restarts onto it; JSON lines on stdout,
+                       the only binary with network access
 ```
 
 Do not create a crate or module before something calls it. `lcd-renderer` has
@@ -178,6 +185,12 @@ the glass rather than asserted to. Neither extracts pixels from the other.
   GPUI's `items_baseline` has no baseline to align on. Center a glyph on the
   capitals of the text beside it, and check alignment on captures at both 100%
   and 200%, never one alone.
+- An overlay laid beside the shell's root rather than inside it (the update
+  confirmation) is outside the dispatch path of the root's `on_action`
+  handlers, so Escape and Tab never reach them: register those actions on the
+  overlay too. A test proves a key from a drawn frame, pressed and released:
+  `simulate_keystrokes` sends only the press, and GPUI clicks a focused
+  element on Enter or Space at the release.
 - Steer by `RssAnon` (budget 110 MiB) and cold start (700 ms median over 5
   launches). Total `VmRSS` is a non-regression ceiling dominated by the GPU
   driver mappings, not an optimization target.

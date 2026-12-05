@@ -179,6 +179,16 @@ pub mod color {
 
     /// Cursor Dark's `vc_added`.
     pub const SUCCESS: Color = Color::rgb(0x57d992);
+    /// The update button's marks: the dot of a waiting download and the
+    /// filled part of the progress ring are the accent, the check badge of a
+    /// staged update is the success green, and the check inside the badge is
+    /// the rail it sits on.
+    pub const UPDATE_DOT: Color = ACCENT;
+    pub const UPDATE_RING: Color = ACCENT;
+    pub const UPDATE_BADGE: Color = SUCCESS;
+    /// The ring's empty part: the text color at 0.14, as [`TRACK`] is on a
+    /// card, here over the rail.
+    pub const UPDATE_RING_TRACK: f32 = 0.14;
     /// Cursor Dark's `vc_modified`.
     pub const WARNING: Color = Color::rgb(0xffd166);
     /// The word a failure is named in: an error, a stalled channel, a device
@@ -462,6 +472,29 @@ pub const RAIL_FOOTER_PADDING: Pixels = px(9.5);
 pub const RAIL_BUTTON: Pixels = px(36.0);
 pub const RAIL_BUTTON_RADIUS: Pixels = px(12.0);
 pub const RAIL_BUTTON_GLYPH: Pixels = px(18.0);
+/// The update button beside the gear. t3code's is a 32-pixel circle matched
+/// to its own footer; Kori's takes the gear's 36 square and its radius, so
+/// the two read as one row. The progress ring keeps t3code's 2-pixel inset
+/// and its 1.5 stroke (`DesktopUpdateStatusIcon.tsx`), so its radius is 16
+/// where t3code's is 14.
+pub const UPDATE_RING_INSET: Pixels = px(2.0);
+pub const UPDATE_RING_STROKE: Pixels = px(1.5);
+/// The dot that says a download is waiting, at the glyph's top-right corner.
+pub const UPDATE_DOT_SIZE: Pixels = px(7.0);
+/// The check badge that says a restart finishes the update, at the glyph's
+/// bottom-right corner, and the check drawn in it.
+pub const UPDATE_BADGE_SIZE: Pixels = px(11.0);
+pub const UPDATE_BADGE_GLYPH: Pixels = px(9.0);
+/// How long the pointer rests on the button before the popover opens:
+/// t3code's 150 ms (`SidebarUpdatePill.tsx`).
+pub const UPDATE_POPOVER_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+/// The popover's width, and the longest note it shows before scrolling.
+pub const UPDATE_POPOVER_WIDTH: Pixels = px(320.0);
+pub const UPDATE_NOTES_MAX_HEIGHT: Pixels = px(180.0);
+/// One full turn of the checking glyph, and of an indeterminate ring.
+pub const UPDATE_SPIN: std::time::Duration = std::time::Duration::from_millis(1000);
+/// The confirmation's width.
+pub const CONFIRM_WIDTH: Pixels = px(360.0);
 /// Indent of a group label in the navigation: the row margin plus its
 /// padding plus the glyph's inset in its slot, so the label starts on the ink
 /// of the glyphs under it, as the rail header does.
@@ -827,6 +860,34 @@ mod tests {
         assert!(
             lightness.windows(2).all(|pair| pair[0] > pair[1]),
             "the ramp darkens from crown to foot: {lightness:?}"
+        );
+    }
+
+    /// The update button's dot, badge and ring are what say a download waits,
+    /// a restart finishes the update, or how far a step is. They are held to
+    /// the bar the glyph beside them is (`TEXT_MUTED`, 4.5:1 on the rail),
+    /// at rest and under the hover wash; the check inside the badge to the
+    /// same bar against the badge, and the ring's fill to 3:1 against its own
+    /// track, as a slider's fill is.
+    #[test]
+    fn the_update_marks_meet_the_bar_of_the_glyph_they_ride() {
+        for surface in [RAIL, washed(RAIL, NAV_WASH)] {
+            for (name, mark) in [
+                ("dot", UPDATE_DOT),
+                ("badge", UPDATE_BADGE),
+                ("ring", UPDATE_RING),
+            ] {
+                let ratio = mark.contrast(surface);
+                assert!(ratio >= TEXT_MIN, "{name} on {surface:?} is {ratio:.2}:1");
+            }
+        }
+        let check = RAIL.contrast(UPDATE_BADGE);
+        assert!(check >= TEXT_MIN, "check on the badge is {check:.2}:1");
+        let track = washed(RAIL, UPDATE_RING_TRACK);
+        let fill = UPDATE_RING.contrast(track);
+        assert!(
+            fill >= NON_TEXT_MIN,
+            "ring fill on its track is {fill:.2}:1"
         );
     }
 

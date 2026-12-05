@@ -385,6 +385,9 @@ struct Shared {
     samples: u64,
     /// `history` requests sent to the daemon since the worker started.
     history_requests: u64,
+    /// Set once a daemon refused this window's protocol, which only a
+    /// window from another release than the daemon's provokes.
+    protocol_refused: bool,
 }
 
 /// What the worker waits for. One queue carries all of it, so a single
@@ -483,6 +486,15 @@ impl Feed {
             .lock()
             .map(|shared| shared.history_requests)
             .unwrap_or(0)
+    }
+
+    /// Whether a daemon refused this window's protocol (`unsupported_protocol`),
+    /// which is how a window older or newer than the daemon finds out.
+    pub fn protocol_refused(&self) -> bool {
+        self.shared
+            .lock()
+            .map(|shared| shared.protocol_refused)
+            .unwrap_or(false)
     }
 
     /// Queue a command. It runs on the worker, in order.
@@ -661,7 +673,14 @@ impl Worker {
             }
             Err(error) => {
                 let message = error.operator_message();
-                self.publish(|shared| shared.link = Some(LinkState::Unavailable { message }));
+                let refused = matches!(
+                    error,
+                    ClientError::Refused(IpcError::UnsupportedProtocol { .. })
+                );
+                self.publish(|shared| {
+                    shared.link = Some(LinkState::Unavailable { message });
+                    shared.protocol_refused |= refused;
+                });
             }
         }
     }
@@ -1148,6 +1167,25 @@ mod tests {
             "one read, not one per sample"
         );
         assert!(connected(&feed));
+    }
+
+    /// A daemon from another release refuses this window's protocol at the
+    /// handshake, and the feed keeps that apart from a daemon that is merely
+    /// down: it is what tells the window to offer a restart.
+    #[test]
+    fn a_protocol_refusal_is_told_apart_from_an_absent_daemon() {
+        let path = crate::testing::refusing_daemon("feed");
+        let (feed, _notifications) = Feed::spawn(path.clone(), Duration::from_secs(1));
+        wait_until("the refusal", PATIENCE, || feed.protocol_refused());
+        assert!(matches!(feed.link(), Some(LinkState::Unavailable { .. })));
+
+        let (absent, _notifications) = Feed::spawn(
+            std::path::PathBuf::from("/nonexistent/kori/absent.sock"),
+            Duration::from_secs(1),
+        );
+        wait_until("the absent daemon", PATIENCE, || absent.link().is_some());
+        assert!(!absent.protocol_refused());
+        let _ = std::fs::remove_file(&path);
     }
 
     /// A daemon stopping in order says so, and the window shows it at once;

@@ -65,6 +65,7 @@ use crate::window_chrome::{self, DragLatch};
 
 pub mod screen;
 pub(crate) mod sync;
+pub(crate) mod update;
 pub(crate) mod visible;
 
 /// How often the Monitoring chart asks for the daemon's history while shown.
@@ -158,7 +159,8 @@ impl Destination {
             Self::Monitoring => 1,
             Self::Cooling => 2,
             Self::Lighting => 3,
-            Self::Settings => 4,
+            // The update button sits before the gear, at 4.
+            Self::Settings => 5,
         }
     }
 }
@@ -282,12 +284,18 @@ pub struct Shell {
     inactive_watch: u64,
     /// Wall clock of the last refresh, used to age every reading.
     now_unix_ms: u64,
+    /// The update button: what `kori-update` said, and what is open.
+    update: update::UpdateUi,
+    /// Whether the update button held focus at the last render.
+    update_focused: bool,
 }
 
 impl Shell {
     pub fn new(
         feed: Feed,
         notifications: futures::channel::mpsc::UnboundedReceiver<()>,
+        updater: crate::update::UpdaterSetup,
+        motion: crate::update::Motion,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -310,6 +318,9 @@ impl Shell {
         // Monitoring is the screen the window opens on, so the chart's history
         // is asked for from the start.
         cx.defer_in(window, |shell, _, cx| shell.watch_history(cx));
+        // The updater is asked how this copy was installed once the window
+        // exists, off its thread: nothing it answers blocks the first frame.
+        cx.defer_in(window, |shell, window, cx| shell.start_updater(window, cx));
 
         // An inactive window repaints for samples on a slower cadence. The
         // observer is kept for the window's lifetime, which is the shell's.
@@ -350,6 +361,8 @@ impl Shell {
             held: false,
             inactive_watch: 0,
             now_unix_ms: now_unix_ms(),
+            update: update::UpdateUi::new(updater, motion, cx),
+            update_focused: false,
         }
     }
 
@@ -412,6 +425,7 @@ impl Shell {
             }
         }
 
+        changed |= self.follow_staleness();
         changed |= self.adopt_outcome(outcome);
         changed |= self.follow_revisions();
 
@@ -601,7 +615,10 @@ impl Shell {
 
     fn on_focus_next(&mut self, _: &FocusNext, window: &mut Window, cx: &mut Context<Self>) {
         set_focus_visible(true);
-        window.focus_next();
+        // An open confirmation keeps Tab between its two answers.
+        if !self.cycle_confirm_focus(window) {
+            window.focus_next();
+        }
         cx.notify();
     }
 
@@ -612,11 +629,16 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         set_focus_visible(true);
-        window.focus_prev();
+        if !self.cycle_confirm_focus(window) {
+            window.focus_prev();
+        }
         cx.notify();
     }
 
-    fn on_close_popover(&mut self, _: &ClosePopover, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_close_popover(&mut self, _: &ClosePopover, window: &mut Window, cx: &mut Context<Self>) {
+        if self.escape_update(window, cx) {
+            return;
+        }
         if self.interaction.dismiss() {
             cx.notify();
         }
@@ -734,6 +756,10 @@ impl Shell {
                     .justify_end()
                     .mx(NAV_ROW_MARGIN)
                     .py(RAIL_FOOTER_PADDING)
+                    // The two buttons stand apart by the gap the rail's rows
+                    // keep, so their washes never touch.
+                    .gap(NAV_ROW_GAP)
+                    .child(self.update_button(cx))
                     .child(self.settings_button(cx)),
             )
     }
@@ -746,7 +772,9 @@ impl Shell {
     fn settings_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         focus_ring(
             surface::skin_to_edge(
-                div().id("rail-settings"),
+                div()
+                    .id("rail-settings")
+                    .debug_selector(|| "rail-settings".to_owned()),
                 "rail-settings-skin",
                 RAIL_BUTTON_RADIUS,
                 FOCUS_RING,
@@ -1007,12 +1035,13 @@ impl Render for Shell {
         self.interaction.clear_tracks();
         // What this frame paints, for the next sample to compare against.
         self.painted = Some(self.visible());
+        self.update_focused = self.update.focus.is_focused(window);
 
         let content = match self.destination {
             Destination::Monitoring => self.monitoring(),
             Destination::Cooling => self.cooling(cx),
             Destination::Lighting => self.lighting(cx),
-            Destination::Settings => self.settings(),
+            Destination::Settings => self.settings(cx),
         };
 
         let rail = self.rail(window, cx);
@@ -1158,6 +1187,7 @@ impl Render for Shell {
                 .relative()
                 .size_full()
                 .child(shell)
+                .children(self.update_confirm(cx))
                 // While a list is open, the rest of the window is a way out of
                 // it. Painted under the popover and over everything else, so a
                 // press anywhere else closes the list and stops there: the
@@ -1253,7 +1283,16 @@ mod tests {
     ) -> (gpui::Entity<Shell>, &mut gpui::VisualTestContext) {
         cx.update(|cx| cx.bind_keys(key_bindings()));
         let (feed, notifications) = Feed::spawn(socket, interval);
-        cx.add_window_view(|window, cx| Shell::new(feed, notifications, window, cx))
+        cx.add_window_view(|window, cx| {
+            Shell::new(
+                feed,
+                notifications,
+                crate::update::UpdaterSetup::absent(),
+                crate::update::Motion::fixed(false),
+                window,
+                cx,
+            )
+        })
     }
 
     /// Every destination builds its whole element tree.
