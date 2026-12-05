@@ -1,0 +1,183 @@
+{
+  "ran_at": "2026-12-05T14:23:30Z",
+  "epic": "EP-004",
+  "firmware": [
+    {
+      "id": {
+        "vendor": 7793,
+        "product": 8225
+      },
+      "product": "NZXT RGB Controller",
+      "bcd_device": "0105"
+    },
+    {
+      "id": {
+        "vendor": 7793,
+        "product": 12302
+      },
+      "product": "NZXT Kraken Base",
+      "bcd_device": "0200"
+    }
+  ],
+  "method": "On the development machine (Fedora Linux 45, PackageKit 1.4.1 with the dnf5 backend, SELinux enforcing), with the operator answering each administrator prompt. Two copies of this branch were built in release mode, staged with packaging/stage.sh and packaged with the pinned nfpm 2.47.0: 0.1.1 (N) and a copy whose version alone was raised to 0.1.2 (N+1, never published). N+1's SHA256SUMS was signed with the release key behind packaging/keys/kori-release.pub (trusted comment 'kori 0.1.2'), checked by the 0.1.2 release kori-update's verify-release, and served on 127.0.0.1 through KORI_UPDATE_FEED_URL, which a release binary accepts for a loopback host only. N's .rpm was installed with dnf (replacing kori-0.1.0-1) and korid moved from the flat ~/.local/bin unit to the packaged /usr/lib/systemd/user unit. Run 1: a window from /usr/bin/kori open, then the commands the window will run (US-019): check, download --package, install, and restart --wait-pid <window pid> with the window sent SIGTERM. Run 2: N reinstalled with dnf downgrade, packagekit.service masked and stopped (a stopped one is D-Bus activated again), then download --package and install, and the printed command run unchanged by the operator in a terminal. Afterwards kori-0.1.0-1 (the published v0.1.0 rpm, digest checked against its SHA256SUMS) was reinstalled, PackageKit unmasked, the flat unit restored byte for byte and korid restarted onto it, and update.json, update.log and the cached package removed.",
+  "before": {
+    "version": {
+      "korictl": "0.1.1",
+      "protocol_version": 10,
+      "daemon_version": "0.1.1"
+    },
+    "active_profile": "Onboard safe",
+    "korid": "/home/arthur/.local/bin/korid",
+    "package": "kori-0.1.0-1.x86_64"
+  },
+  "installed_n": {
+    "package": "kori-0.1.1-1.x86_64",
+    "status": {
+      "method": "rpm",
+      "route": "packagekit",
+      "version": "0.1.1"
+    },
+    "korictl_version": {
+      "korictl": "0.1.1",
+      "protocol_version": 10,
+      "daemon_version": "0.1.1"
+    },
+    "korid": "/usr/bin/korid"
+  },
+  "packagekit_run": {
+    "check": {
+      "schema": 1,
+      "event": "available",
+      "version": "0.1.2"
+    },
+    "download": {
+      "schema": 1,
+      "event": "downloaded",
+      "version": "0.1.2",
+      "orchestrator": "/usr/bin/kori-update",
+      "package": "/home/arthur/.cache/kori/updates/0.1.2/kori-0.1.2-1.x86_64.rpm"
+    },
+    "download_progress_lines": 100,
+    "first_install": {
+      "exit": 1,
+      "event": {
+        "schema": 1,
+        "event": "failed",
+        "reason": "packagekit",
+        "code": 16,
+        "details": "Transaction failed: "
+      },
+      "packagekit_journal": [
+        "uid 1000 is trying to obtain org.freedesktop.packagekit.package-install-untrusted auth (only_trusted:0)",
+        "uid 1000 obtained auth for org.freedesktop.packagekit.package-install-untrusted",
+        "install-files transaction /39613_eabdbcec from uid 1000 finished with failed after 528ms"
+      ],
+      "note": "The prompt was answered and authorization obtained; dnf5's transaction run then failed with an empty problem list (TRANSACTION_ERROR 'Transaction failed: %s', dnf5-backend-thread.cpp 1.4.1), the run result being logged at debug level only. No AVC was logged. The packagekitd that ran it had been started at 15:24:01 local time, while the dnf transaction installing N was still running its triggers (dnf finished at 15:24:03). Cause unproven; the hypothesis is a stale rpmdb view in that packagekitd. kori-update reported it as specified: failed, reason packagekit, code 16, PackageKit's details, the verified package kept."
+    },
+    "install": {
+      "exit": 0,
+      "event": {
+        "schema": 1,
+        "event": "installed",
+        "version": "0.1.2"
+      },
+      "progress": [
+        0,
+        null,
+        50,
+        100,
+        null,
+        100
+      ],
+      "polkit_prompts": 1,
+      "packagekit_journal": "install-files transaction /39614_daeebdeb from uid 1000 finished with success after 2206ms",
+      "note": "Second attempt, after packagekitd was restarted with G_MESSAGES_DEBUG=all through a runtime drop-in under /run, removed before run 2. One prompt, answered."
+    },
+    "package_after": "kori-0.1.2-1.x86_64",
+    "cached_package_after": "deleted",
+    "restart": {
+      "exit": 0,
+      "event": {
+        "schema": 1,
+        "event": "restarted",
+        "outcome": "ok",
+        "expected": "0.1.2",
+        "daemon_version": "0.1.2"
+      },
+      "log": [
+        "1796480775 restart: waited 1062 ms for the window (pid 1009663) to exit",
+        "1796480775 restart: korid (pid 1016237) answered 0.1.2 after 735 ms, 0.1.2 expected",
+        "1796480775 restart: outcome ok",
+        "1796480775 restart: launched /usr/bin/kori (pid 1016259)"
+      ]
+    },
+    "korictl_version_after": {
+      "korictl": "0.1.2",
+      "protocol_version": 10,
+      "daemon_version": "0.1.2"
+    },
+    "reopened_window": "1016259 /usr/bin/kori, listed by korid as two clients named kori",
+    "active_profile_after": "Onboard safe",
+    "update_json": {
+      "last_check_at": 1796480657,
+      "outcome": "ok",
+      "expected_version": "0.1.2",
+      "outcome_at": 1796480775,
+      "daemon_version": "0.1.2",
+      "waited_ms": 1062
+    }
+  },
+  "manual_run": {
+    "packagekit": "masked and inactive",
+    "download": {
+      "schema": 1,
+      "event": "downloaded",
+      "version": "0.1.2",
+      "orchestrator": "/usr/bin/kori-update",
+      "package": "/home/arthur/.cache/kori/updates/0.1.2/kori-0.1.2-1.x86_64.rpm"
+    },
+    "install": {
+      "exit": 1,
+      "event": {
+        "schema": 1,
+        "event": "manual",
+        "command": "sudo dnf install /home/arthur/.cache/kori/updates/0.1.2/kori-0.1.2-1.x86_64.rpm"
+      },
+      "stderr": "kori-update: PackageKit unavailable: org.freedesktop.DBus.Error.NameHasNoOwner: Could not activate remote peer 'org.freedesktop.PackageKit': activation request failed: unit is masked"
+    },
+    "command_run": "sudo dnf install /home/arthur/.cache/kori/updates/0.1.2/kori-0.1.2-1.x86_64.rpm",
+    "command_exit": 0,
+    "package_after": "kori-0.1.2-1.x86_64",
+    "korictl_version_after_korid_restart": {
+      "korictl": "0.1.2",
+      "protocol_version": 10,
+      "daemon_version": "0.1.2"
+    },
+    "update_json": {
+      "last_check_at": 1796480657,
+      "outcome": "ok",
+      "expected_version": "0.1.2",
+      "outcome_at": 1796480775,
+      "daemon_version": "0.1.2",
+      "waited_ms": 1062,
+      "package": {
+        "version": "0.1.2",
+        "path": "/home/arthur/.cache/kori/updates/0.1.2/kori-0.1.2-1.x86_64.rpm",
+        "sha256": "6caf87a3495a8605fc590a068fad81c9866de720b346f7d4544e4d520e4bfe0b"
+      }
+    },
+    "note": "The verified package stays in the cache after 'manual', as specified, and the command installs it from there. update.json does not learn of an install made outside kori-update, so its record still names the package."
+  },
+  "restored": {
+    "package": "kori-0.1.0-1.x86_64",
+    "packagekit": "unmasked (static)",
+    "korid": "/home/arthur/.local/bin/korid",
+    "korictl_version": {
+      "korictl": "0.1.1",
+      "protocol_version": 10,
+      "daemon_version": "0.1.1"
+    },
+    "active_profile": "Onboard safe",
+    "leftover": "/usr/lib/kori/, empty: the .rpm lists /usr/lib/kori/install-method but not its directory, so rpm leaves the directory behind when the package goes"
+  }
+}

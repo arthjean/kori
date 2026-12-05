@@ -16,6 +16,9 @@
 | 1.8 | 2026-12-04 | Arthur Jean | EP-003 implemented: US-012 measured on the Kraken (median 913.5 ms, max 954 ms, window 20 s, `restart_safe: true`), restarts spaced because systemd refuses a sixth start in 10 s; `restart` and `rollback` exist; the window-side spawn criteria of US-010 move to US-019; a legacy install is adopted by `download` (Open Question decided); the new daemon is told from the old by its `MainPID`; an answer with another version is `version_mismatch`, never a rollback; the machine run of the DoD is left to the operator |
 | 1.9 | 2026-12-04 | Arthur Jean | EP-003 reviewed: US-010, US-011 and US-012 certified; `restart` now records the device rule's `root_command` in `update.json`, which the reopened window could not read anywhere else; two findings left open under Open Questions; the epic stays in review until the operator's run on the development machine |
 | 1.10 | 2026-12-05 | Arthur Jean | EP-003 certified: the Definition of Done run on the development machine (`docs/update-restart-dod.json`): N to N+1 `ok` with the window reopened, a failing N+1 rolled back to N; two findings from that run recorded under Open Questions |
+| 1.11 | 2026-12-05 | Arthur Jean | EP-004 implemented: US-013 run on Fedora 45 (`docs/packagekit-install-files-probe.json`): both locations read with no AVC, `staging_dir` is the cache; the probe goes through one D-Bus connection, not `busctl`, which PackageKit refuses ("sender does not match"), and reads AVC records from the journal, since `ausearch` needs root; A3 and A7 settled, A6 narrowed; `download --package` and `install` exist; `manual`, `cancelled` and a PackageKit `failed` exit 1; the Definition of Done is run from a terminal until US-019 gives the window its spawn, with PackageKit masked rather than stopped, because the bus restarts a stopped one on demand |
+| 1.12 | 2026-12-05 | Arthur Jean | EP-004 reviewed: US-013 and US-014 certified after one fix: `install` believed a `Finished` or `ErrorCode` from any peer on the system bus, whose default policy lets anyone emit a signal on any path, so a forged `Finished` success reported `installed` and deleted the verified package; it now listens only to the unique name owning `org.freedesktop.PackageKit` and calls that name, and a packagekitd leaving the bus mid-transaction ends in `failed` instead of a wait that held the run lock forever. Two findings left open under Open Questions; the epic stays in review until the operator runs its Definition of Done |
+| 1.13 | 2026-12-05 | Arthur Jean | EP-004 certified: the Definition of Done run on the development machine (`docs/packagekit-update-dod.json`): an `.rpm` install of 0.1.1 reached 0.1.2 through one polkit prompt and US-010's restart, and with PackageKit masked the printed `sudo dnf install` command installed 0.1.2; A6 settled; two findings from that run recorded under Open Questions |
 
 ## Problem Statement
 
@@ -166,11 +169,11 @@ Reference implementations, read from local checkouts: paths starting with `t3cod
 |---|---|---|---|---|
 | A1 | `korid` answers `Hello` within 20 s of `RestartUnit` | Unmeasured. `RestartSec=5s` (`korid.service`) leaves room for one failed start inside it. | High | US-012 sets the value US-010 uses |
 | A2 | Cooling keeps running across a daemon restart | The restart is the same SIGTERM path systemd already takes on `Restart=on-failure` | High | US-012 |
-| A3 | packagekitd can read a package under `~/.cache/kori/` on Fedora 45 with SELinux enforcing | packagekitd opens the path as root; no evidence either way | High | US-013 |
+| A3 | packagekitd can read a package under `~/.cache/kori/` on Fedora 45 with SELinux enforcing | packagekitd opens the path as root; no evidence either way | High | US-013. **Settled 2026-12-05:** a SIMULATE run read it there (label `cache_home_t`) and under `$XDG_RUNTIME_DIR` (`user_tmp_t`), no AVC logged |
 | A4 | PackageKit's apt backend (aptcc) implements `InstallFiles` for a local `.deb` | Unverified; no Debian machine available | Medium | Fallback in US-014 |
 | A5 | The redirect chain stays inside the three allowlisted hosts | Verified for two of them on 2026-12-04; `objects.githubusercontent.com` is kept as the former asset host | Low | US-002 refuses any other host |
-| A6 | A SIMULATE `InstallFiles` run opens the package file the way a real install does, so it settles A3 | packagekitd checks the path before dispatching to the backend (`pk-transaction.c`); whether dnf5 reads it again during a real install is unverified | Medium | EP-004's Definition of Done runs a real install |
-| A7 | A SIMULATE `InstallFiles` call may raise the polkit prompt | `package-install-untrusted` is checked per role, simulated or not (unverified) | Low | US-013 is run with the operator present |
+| A6 | A SIMULATE `InstallFiles` run opens the package file the way a real install does, so it settles A3 | packagekitd checks the path before dispatching to the backend (`pk-transaction.c`); whether dnf5 reads it again during a real install is unverified. **Narrowed 2026-12-05:** the simulation emitted `Package(updating, "kori;0.1.1-1;x86_64;@commandline")`, so dnf5 itself read the rpm's header, not only packagekitd the path. **Settled 2026-12-05:** a real `InstallFiles` from `$XDG_CACHE_HOME/kori/updates` installed 0.1.2 with no AVC (`docs/packagekit-update-dod.json`) | Low | EP-004's Definition of Done runs a real install |
+| A7 | A SIMULATE `InstallFiles` call may raise the polkit prompt | `package-install-untrusted` is checked per role, simulated or not (unverified) | Low | US-013 is run with the operator present. **Settled 2026-12-05:** it does not; `pk-transaction.c` 1.4.1 skips authorization for SIMULATE (line 3036), and the probe ran without a prompt |
 | A8 | A session D-Bus and a systemd user manager are present whenever `korid` runs from its unit | The unit is a user unit (`packaging/systemd/korid.service`) | Low | US-010 detects their absence |
 | L1 | 64 KiB cap on `SHA256SUMS`, `.minisig` and `RELEASE-NOTES.md` | Paneflow's cap for signatures; Kori's `SHA256SUMS` is 282 B | Low | none needed |
 | L2 | 64 MiB cap on an artifact | About 6 times the largest 0.1.1 artifact (10.9 MB) | Low | Revisit if an artifact exceeds 32 MiB |
@@ -558,6 +561,10 @@ A `.deb` or `.rpm` install updates from the window: Kori downloads and verifies 
 - From the window, an `.rpm` install of N reaches N+1 through one polkit prompt and US-010's restart, and `korictl version` reports N+1 for the client and the daemon.
 - With `packagekit.service` stopped, the same click copies a `sudo dnf install <path>` command, and that command installs N+1 when run.
 
+*1.11: the window has no spawn before US-019 (moved there from US-010 in 1.8), so both runs go through the commands the window will run, from a terminal: `kori-update download --package`, `install`, then `restart --wait-pid <pid>`; the click itself is proven by EP-005. "Stopped" is read as masked: `packagekit.service` is D-Bus activated, so the first call restarts a stopped one, which `systemctl stop` cannot prevent; `systemctl mask packagekit` makes activation fail. `crates/update/tests/package.rs` proves both answers against a private system bus on which the test plays PackageKit. The run on the development machine needs the administrator password and a feed signed with a key the binary trusts, so it is left to the operator.*
+
+*1.13: both runs proven on the development machine on 2026-12-05, recorded in `docs/packagekit-update-dod.json`. N = 0.1.1 and N+1 = 0.1.2 (a copy whose version alone was raised) were built from this branch and packaged with the pinned nfpm; N+1's `SHA256SUMS` was signed with the release key and served on loopback through `KORI_UPDATE_FEED_URL`. Run 1: `download --package` then `install` ended `installed` after one polkit prompt, `restart --wait-pid` ended `ok` with korid answering 0.1.2 after 735 ms and the window reopened from `/usr/bin/kori`, and `korictl version` reported 0.1.2 for both. A first `install` attempt, its prompt answered, had ended `failed` (`packagekit`, code 16, "Transaction failed: ") from dnf5 with no cause logged; it is recorded, not hidden, under Open Questions. Run 2: with `packagekit.service` masked, `install` answered `manual` without a transaction, and the printed command, run unchanged in a terminal, installed 0.1.2 (exit 0). "Onboard safe" stayed active throughout (Kraken Base bcdDevice 0200, RGB Controller 0105), and the original install (kori-0.1.0-1 and the flat `~/.local/bin/korid` unit) was restored.*
+
 #### US-013: Prove PackageKit can read a package from the user cache
 **Description:** As the maintainer, I want a simulated `InstallFiles` run on an `.rpm` stored under `~/.cache/kori/` before the install route is built, so that assumption A3 is settled by a recorded result.
 
@@ -565,10 +572,14 @@ A `.deb` or `.rpm` install updates from the window: Kori downloads and verifies 
 **Dependencies:** None
 
 **Acceptance Criteria:**
-- [ ] Given the published 0.1.1 `.rpm` copied to `$XDG_CACHE_HOME/kori/updates/0.1.1/`, when `InstallFiles` is called with the SIMULATE flag (`1 << 2`) through `busctl`, then the `Finished` exit value and any `ErrorCode` are recorded.
-- [ ] Given the same file under `$XDG_RUNTIME_DIR/kori/updates/0.1.1/`, when the same call is made, then its result is recorded.
-- [ ] Given each run, when it ends, then the AVC denials logged during it (`ausearch -m avc -ts recent`) are recorded.
-- [ ] Given both runs, when they end, then `docs/packagekit-install-files-probe.json` records each location's result and `staging_dir`: the first location that succeeded, or `none` when both failed.
+- [x] Given the published 0.1.1 `.rpm` copied to `$XDG_CACHE_HOME/kori/updates/0.1.1/`, when `InstallFiles` is called with the SIMULATE flag (`1 << 2`) through `busctl`, then the `Finished` exit value and any `ErrorCode` are recorded.
+  - *Through one D-Bus connection (`scripts/probe-packagekit.py`, GLib's Gio) instead of `busctl`: PackageKit binds a transaction to the connection that created it, and each `busctl call` opens its own, so `SetHints` was refused with "sender does not match (:1.213 vs :1.212)". Run on 2026-12-05 (PackageKit 1.4.1, dnf5, SELinux enforcing, digest checked against the release's `SHA256SUMS`): `Finished` exit 1 (success), no `ErrorCode`.*
+- [x] Given the same file under `$XDG_RUNTIME_DIR/kori/updates/0.1.1/`, when the same call is made, then its result is recorded.
+  - *Exit 1, no `ErrorCode`.*
+- [x] Given each run, when it ends, then the AVC denials logged during it (`ausearch -m avc -ts recent`) are recorded.
+  - *Read from the journal (`journalctl _TRANSPORT=audit --grep AVC` since the run started): `ausearch` reads `/var/log/audit`, which only root opens, and the journal carries the same records to the operator. None was logged.*
+- [x] Given both runs, when they end, then `docs/packagekit-install-files-probe.json` records each location's result and `staging_dir`: the first location that succeeded, or `none` when both failed.
+  - *`staging_dir` is `$XDG_CACHE_HOME/kori/updates`.*
 
 #### US-014: Install a verified package through PackageKit
 **Description:** As an operator who installed Kori from a `.deb` or `.rpm`, I want the update button to install the verified package through my system's software service, so that I enter my password once and never paste a command.
@@ -577,20 +588,30 @@ A `.deb` or `.rpm` install updates from the window: Kori downloads and verifies 
 **Dependencies:** Blocked by US-008, US-013
 
 **Acceptance Criteria:**
-- [ ] Given `route: packagekit`, when `download --package` runs, then it fetches the `.deb` or `.rpm` named in the verified manifest into the compiled-in package staging directory, with US-008's streaming, digest check and size cap.
-- [ ] Given the compiled-in package staging directory, when a test reads `docs/packagekit-install-files-probe.json`, then it equals that file's `staging_dir`.
-- [ ] Given a compiled-in staging directory of `none`, when `install` runs, then the event is `manual` without any D-Bus call.
-- [ ] Given a verified file, when `kori-update install` runs, then it calls `CreateTransaction` on the system bus.
-- [ ] Given the new transaction, when it is configured, then `SetHints(["interactive=true"])` is called on it.
-- [ ] Given the configured transaction, when it runs, then `InstallFiles(0, [<absolute path>])` is called.
-- [ ] Given `Percentage` changing to a value from 0 to 100, when observed, then one progress line with that percent is printed.
-- [ ] Given `Percentage` 101, when observed, then `{"schema":1,"event":"progress","percent":null}` is printed.
-- [ ] Given `Finished` with exit SUCCESS (1), when received, then the event is `installed` and the cached file is deleted.
-- [ ] Given the operator dismisses the polkit prompt, when the transaction ends, then the event is `cancelled` and the cached file is kept.
-- [ ] Given any other `ErrorCode`, when received, then the event is `failed` with the PackageKit code and details.
-- [ ] Given no `org.freedesktop.PackageKit` on the system bus, when `install` runs, then the event is `manual` with `sudo dnf install <path>` for `rpm` or `sudo apt install <path>` for `deb`.
-- [ ] Given a backend whose `Roles` lack install-files, when `install` runs, then the event is `manual`.
-- [ ] Given only `org.freedesktop.packagekit1.Transaction` available, when `install` runs, then the event is `manual`.
+- [x] Given `route: packagekit`, when `download --package` runs, then it fetches the `.deb` or `.rpm` named in the verified manifest into the compiled-in package staging directory, with US-008's streaming, digest check and size cap.
+  - *`crates/update/src/package.rs::download`, through `stage::receive`; it records the file and its digest under `package` in `update.json`, and `downloaded` carries it as `package`, with `orchestrator` the stable `/usr/bin/kori-update` the install replaces in place. On any other route the event is `failed` with the new reason `not_package_install`, before any request.*
+- [x] Given the compiled-in package staging directory, when a test reads `docs/packagekit-install-files-probe.json`, then it equals that file's `staging_dir`.
+  - *`package::STAGING`, held by `the_compiled_staging_directory_is_the_one_the_probe_recorded`.*
+- [x] Given a compiled-in staging directory of `none`, when `install` runs, then the event is `manual` without any D-Bus call.
+  - *`none` is reached in a test through the debug-only `KORI_UPDATE_TEST_PACKAGE_STAGING`, as the other hooks: a release binary neither reads nor contains it. The package then waits in the cache, which the command installs from as root.*
+- [x] Given a verified file, when `kori-update install` runs, then it calls `CreateTransaction` on the system bus.
+  - *"Verified" is checked again first: the digest recorded at download is recomputed, and a file changed since is deleted and refused with `digest_mismatch` before any call.*
+- [x] Given the new transaction, when it is configured, then `SetHints(["interactive=true"])` is called on it.
+- [x] Given the configured transaction, when it runs, then `InstallFiles(0, [<absolute path>])` is called.
+- [x] Given `Percentage` changing to a value from 0 to 100, when observed, then one progress line with that percent is printed.
+  - *Read from `org.freedesktop.DBus.Properties.PropertiesChanged` on the transaction, which is how packagekitd 1.4.1 announces every property (observed during US-013's run).*
+- [x] Given `Percentage` 101, when observed, then `{"schema":1,"event":"progress","percent":null}` is printed.
+- [x] Given `Finished` with exit SUCCESS (1), when received, then the event is `installed` and the cached file is deleted.
+- [x] Given the operator dismisses the polkit prompt, when the transaction ends, then the event is `cancelled` and the cached file is kept.
+  - *A dismissed prompt is `ErrorCode` `not-authorized` (48) then `Finished` failed (`pk-transaction.c` 1.4.1, lines 2720-2732); `transaction-cancelled` and a `Finished` exit CANCELLED read the same. `cancelled`, `manual` and a PackageKit `failed` exit 1: nothing was installed.*
+- [x] Given any other `ErrorCode`, when received, then the event is `failed` with the PackageKit code and details.
+  - *`{"event":"failed","reason":"packagekit","code":<PkErrorEnum>,"details":…}`.*
+  - *1.12: a signal counts only from the unique name that owns `org.freedesktop.PackageKit` when the transaction is created, filtered by the bus and again on receipt (`a_finished_signal_from_another_peer_is_ignored`). That owner leaving the bus before `Finished` is `failed` with `reason: packagekit` and no `code` (`packagekit_leaving_the_bus_mid_transaction_is_failed`). Both tests were run red against the unfixed path: the first reported `installed`, the second never returned.*
+- [x] Given no `org.freedesktop.PackageKit` on the system bus, when `install` runs, then the event is `manual` with `sudo dnf install <path>` for `rpm` or `sudo apt install <path>` for `deb`.
+  - *The path is single-quoted when it holds a character a shell reads.*
+- [x] Given a backend whose `Roles` lack install-files, when `install` runs, then the event is `manual`.
+- [x] Given only `org.freedesktop.packagekit1.Transaction` available, when `install` runs, then the event is `manual`.
+  - *Detected by reading `Roles` on the 1.x interface, which such a daemon does not have.*
 
 ---
 
@@ -742,6 +763,10 @@ The window shows the update state in one button beside the Settings gear, drives
 - **The lock table test runs in-process (EP-003 review).** `every_locked_command_is_busy_while_another_run_holds_the_lock` in `crates/update/src/main.rs` calls `execute` with the test's own environment. If a regression dropped the lock from `restart`, the sample `restart --wait-pid 4242` would reach the developer's real session bus and restart the real `korid` once (a restart US-012 measured as safe) before the test failed. Running that table through the binary with a cleared environment, as `tests/restart.rs` does, would close it.
 - **The device rule is compared byte for byte (EP-003 run).** On the development machine, `/etc/udev/rules.d/70-kori.rules` differs from the shipped rule only in three comment lines, so every `apply` carried the five root commands although the rule grants the same access. Comparing the rule without comments, or the rules alone, would spare the operator a needless `sudo`; byte equality is the safe direction, so it stays until decided.
 - **`kori --version` does not exist (EP-003 run).** The window has no `--version` flag: run that way, it opens a window. EP-002's Definition of Done reads the version through it, and its tests pass because they stand a script in for `kori`. The EP-003 run identified the window by its executable path instead. Adding the flag, or rewording that DoD to `korictl version`, settles it.
+- **A package swapped between the check and the install (EP-004 review).** `install` recomputes the digest, then hands packagekitd a path in a directory the operator's own account can write, and the digest it compares with is the one `update.json` recorded, a file the same account writes too. A process running as the operator can therefore swap the file, or rewrite the record, after the check, and the polkit prompt the operator answers for "the Kori update" installs it as root. Every update route shares this trust in the operator's own account; passing a descriptor instead of a path, which PackageKit's `packagekit1` interface takes, would close the window between check and open. Recorded rather than fixed, because no 1.4 call accepts a descriptor.
+- **Packages left in the cache (EP-004 review).** A package whose version is no longer above the running one (the operator upgraded from a terminal) is refused as `not_staged` but neither deleted nor forgotten, and a newer `download --package` replaces the record without removing the older version's directory. Each costs about 11 MB under `$XDG_CACHE_HOME/kori/updates/` until removed by hand. Pruning them belongs with the leftover sweep, which today removes only `.partial` files.
+- **A PackageKit install that fails once with no cause (EP-004 run).** The first real `install` of the Definition of Done obtained authorization, then dnf5's transaction run failed in 528 ms with an empty problem list (`TRANSACTION_ERROR` "Transaction failed: "); the identical second attempt, after packagekitd restarted, succeeded. That packagekitd had started while the `dnf` transaction installing N was still running its triggers, so the likeliest cause is a stale view of the rpm database, but dnf5 logs the run result at debug level only and it was not captured. `kori-update` reported it as specified and kept the package, so a retry works; the window's `Failed { install }` tooltip (US-018) is where to say so. Whether to retry once on code 16 is left until the cause is reproduced.
+- **`/usr/lib/kori/` outlives the package (EP-004 run, US-005).** The `.rpm` lists `/usr/lib/kori/install-method` but not its directory, so removing or downgrading below 0.1.1 leaves an empty `/usr/lib/kori/` behind (`rpm -qf` names no owner). A `type: dir` entry in `packaging/nfpm.yaml` would make the package own it; the `.deb` likely behaves the same and is unchecked.
 - **Prerelease tags (EP-001 review).** `release.yml` accepts a `1.3.0-rc.1` tag and publishes it without `--prerelease`, so it would become `latest` and every stable install would be offered it. Passing `--prerelease` for a version holding `-` keeps prereleases out of the feed.
 
 ## Files NOT to Modify

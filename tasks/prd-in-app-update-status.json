@@ -33,10 +33,10 @@
     {
       "id": "EP-004",
       "title": "System packages through PackageKit",
-      "status": "TODO",
+      "status": "DONE",
       "priority": "P0",
       "stories_total": 2,
-      "stories_done": 0
+      "stories_done": 2
     },
     {
       "id": "EP-005",
@@ -206,26 +206,26 @@
       "id": "US-013",
       "title": "Prove PackageKit can read a package from the user cache",
       "epic": "EP-004",
-      "status": "TODO",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [],
-      "started_at": null,
-      "completed_at": null,
-      "reviewed_at": null
+      "started_at": "2026-12-05",
+      "completed_at": "2026-12-05",
+      "reviewed_at": "2026-12-05"
     },
     {
       "id": "US-014",
       "title": "Install a verified package through PackageKit",
       "epic": "EP-004",
-      "status": "TODO",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [
         "US-008",
         "US-013"
       ],
-      "started_at": null,
-      "completed_at": null,
-      "reviewed_at": null
+      "started_at": "2026-12-05",
+      "completed_at": "2026-12-05",
+      "reviewed_at": "2026-12-05"
     },
     {
       "id": "US-015",
