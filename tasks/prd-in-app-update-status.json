@@ -25,10 +25,10 @@
     {
       "id": "EP-003",
       "title": "Validated restart and rollback",
-      "status": "TODO",
+      "status": "DONE",
       "priority": "P0",
       "stories_total": 3,
-      "stories_done": 0
+      "stories_done": 3
     },
     {
       "id": "EP-004",
@@ -167,40 +167,40 @@
       "id": "US-012",
       "title": "Measure the daemon restart on real hardware",
       "epic": "EP-003",
-      "status": "TODO",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [],
-      "started_at": null,
-      "completed_at": null,
-      "reviewed_at": null
+      "started_at": "2026-12-04",
+      "completed_at": "2026-12-04",
+      "reviewed_at": "2026-12-04"
     },
     {
       "id": "US-010",
       "title": "Apply and restart from the new kori-update",
       "epic": "EP-003",
-      "status": "TODO",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [
         "US-007",
         "US-009",
         "US-012"
       ],
-      "started_at": null,
-      "completed_at": null,
-      "reviewed_at": null
+      "started_at": "2026-12-04",
+      "completed_at": "2026-12-04",
+      "reviewed_at": "2026-12-04"
     },
     {
       "id": "US-011",
       "title": "Roll a tarball update back automatically",
       "epic": "EP-003",
-      "status": "TODO",
+      "status": "DONE",
       "priority": "P0",
       "blocked_by": [
         "US-010"
       ],
-      "started_at": null,
-      "completed_at": null,
-      "reviewed_at": null
+      "started_at": "2026-12-04",
+      "completed_at": "2026-12-04",
+      "reviewed_at": "2026-12-04"
     },
     {
       "id": "US-013",
@@ -291,6 +291,7 @@
         "US-016",
         "US-018",
         "US-011",
+        "US-010",
         "US-014"
       ],
       "started_at": null,

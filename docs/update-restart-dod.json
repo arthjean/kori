@@ -1,0 +1,146 @@
+{
+  "ran_at": "2026-12-05T13:45:21Z",
+  "epic": "EP-003",
+  "firmware": [
+    {
+      "id": {
+        "vendor": 7793,
+        "product": 8225
+      },
+      "product": "NZXT RGB Controller",
+      "bcd_device": "0105",
+      "rgb": "1.5.0",
+      "lcd": null
+    },
+    {
+      "id": {
+        "vendor": 7793,
+        "product": 12302
+      },
+      "product": "NZXT Kraken Base",
+      "bcd_device": "0200",
+      "rgb": null,
+      "lcd": "2.0.0"
+    }
+  ],
+  "method": "On the development machine, unattended: the flat korid, its unit and the kori state directory backed up; packaging/stage.sh tarballs of this branch at 0.1.1 (N) and of a copy whose version alone was raised to 0.1.2 (N+1, never published); N installed with install.sh and korid restarted onto it; N+1 unpacked to lib/kori/0.1.2 as download leaves it. For each run a kori window was open and connected, the staged kori-update was spawned as `restart --wait-pid <window pid> --apply <version>`, and the window was sent SIGTERM, as the window will exit after spawning it (US-019). The reopened window is proven by its /proc exe path, a socket connected to the Wayland compositor, and the daemon listing its pid as a client named kori: GPUI exposes no accessibility tree and this GNOME session refuses desktop capture, so no screenshot was taken. Afterwards the original install was restored byte for byte.",
+  "before": {
+    "version": {
+      "korictl": "0.1.1",
+      "protocol_version": 10,
+      "daemon_version": "0.1.1"
+    },
+    "active_profile": "Onboard safe",
+    "korid": "/home/arthur/.local/bin/korid"
+  },
+  "installed_n": {
+    "korictl": "0.1.1",
+    "protocol_version": 10,
+    "daemon_version": "0.1.1"
+  },
+  "rollback": {
+    "orchestrator_exit": 1,
+    "event": {
+      "event": "restarted",
+      "outcome": "rolled_back",
+      "expected": "0.1.2",
+      "reason": "no_answer",
+      "from": "0.1.1",
+      "to": "0.1.3",
+      "root_command": "sudo groupadd --force --system kori\nsudo usermod --append --groups kori \"$USER\"\nsudo install -m 0644 '/home/arthur/.local/lib/kori/0.1.3/lib/udev/rules.d/70-kori.rules' /etc/udev/rules.d/\nsudo udevadm control --reload\nsudo udevadm trigger --action=change --subsystem-match=hwmon"
+    },
+    "current_after": "0.1.1",
+    "versions_after": "0.1.1 0.1.2 0.1.3 current ",
+    "korictl_version_after": {
+      "korictl": "0.1.1",
+      "protocol_version": 10,
+      "daemon_version": "0.1.1"
+    },
+    "reopened_window": "111058 /home/arthur/.local/lib/kori/0.1.1/bin/kori",
+    "reopened_window_on_wayland_and_korid": true,
+    "active_profile": {
+      "before": "Onboard safe",
+      "after": "Onboard safe"
+    },
+    "update_json": {
+      "from": "0.1.1",
+      "to": "0.1.3",
+      "applied_at": 1796478323,
+      "unit_changed": false,
+      "outcome": "rolled_back",
+      "expected_version": "0.1.2",
+      "outcome_at": 1796478344,
+      "reason": "no_answer",
+      "waited_ms": 505,
+      "root_command": "sudo groupadd --force --system kori\nsudo usermod --append --groups kori \"$USER\"\nsudo install -m 0644 '/home/arthur/.local/lib/kori/0.1.3/lib/udev/rules.d/70-kori.rules' /etc/udev/rules.d/\nsudo udevadm control --reload\nsudo udevadm trigger --action=change --subsystem-match=hwmon",
+      "failed_version": "0.1.3"
+    },
+    "log": [
+      "1796478323 restart: waited 505 ms for the window (pid 107377) to exit",
+      "1796478323 restart: switched 0.1.1 to 0.1.3",
+      "1796478343 restart: 0.1.3 did not answer, rolling back to 0.1.1",
+      "1796478344 restart: korid (pid 111049) answered 0.1.1 after 915 ms, 0.1.1 expected",
+      "1796478344 restart: after the rollback, korid answered Version(\"0.1.1\")",
+      "1796478344 restart: outcome rolled_back",
+      "1796478344 restart: launched /home/arthur/.local/bin/kori (pid 111058)"
+    ],
+    "fixture": "lib/kori/0.1.3: a copy of 0.1.2 whose bin/korid is `exit 1`"
+  },
+  "update": {
+    "orchestrator_exit": 0,
+    "event": {
+      "event": "restarted",
+      "outcome": "ok",
+      "expected": "0.1.2",
+      "daemon_version": "0.1.2",
+      "from": "0.1.1",
+      "to": "0.1.2",
+      "root_command": "sudo groupadd --force --system kori\nsudo usermod --append --groups kori \"$USER\"\nsudo install -m 0644 '/home/arthur/.local/lib/kori/0.1.2/lib/udev/rules.d/70-kori.rules' /etc/udev/rules.d/\nsudo udevadm control --reload\nsudo udevadm trigger --action=change --subsystem-match=hwmon"
+    },
+    "current_after": "0.1.2",
+    "versions_after": "0.1.1 0.1.2 current ",
+    "korictl_version_after": {
+      "korictl": "0.1.2",
+      "protocol_version": 10,
+      "daemon_version": "0.1.2"
+    },
+    "reopened_window": "111501 /home/arthur/.local/lib/kori/0.1.2/bin/kori",
+    "reopened_window_on_wayland_and_korid": true,
+    "active_profile": {
+      "before": "Onboard safe",
+      "after": "Onboard safe"
+    },
+    "update_json": {
+      "from": "0.1.1",
+      "to": "0.1.2",
+      "outcome_at": 1796478346,
+      "applied_at": 1796478345,
+      "unit_changed": false,
+      "expected_version": "0.1.2",
+      "outcome": "ok",
+      "daemon_version": "0.1.2",
+      "waited_ms": 528,
+      "root_command": "sudo groupadd --force --system kori\nsudo usermod --append --groups kori \"$USER\"\nsudo install -m 0644 '/home/arthur/.local/lib/kori/0.1.2/lib/udev/rules.d/70-kori.rules' /etc/udev/rules.d/\nsudo udevadm control --reload\nsudo udevadm trigger --action=change --subsystem-match=hwmon"
+    },
+    "log": [
+      "1796478323 restart: waited 505 ms for the window (pid 107377) to exit",
+      "1796478323 restart: switched 0.1.1 to 0.1.3",
+      "1796478343 restart: 0.1.3 did not answer, rolling back to 0.1.1",
+      "1796478344 restart: korid (pid 111049) answered 0.1.1 after 915 ms, 0.1.1 expected",
+      "1796478344 restart: after the rollback, korid answered Version(\"0.1.1\")",
+      "1796478344 restart: outcome rolled_back",
+      "1796478344 restart: launched /home/arthur/.local/bin/kori (pid 111058)",
+      "1796478345 restart: waited 528 ms for the window (pid 111058) to exit",
+      "1796478345 restart: switched 0.1.1 to 0.1.2",
+      "1796478346 restart: korid (pid 111240) answered 0.1.2 after 835 ms, 0.1.2 expected",
+      "1796478346 restart: outcome ok",
+      "1796478346 restart: launched /home/arthur/.local/bin/kori (pid 111501)"
+    ]
+  },
+  "restored": {
+    "korid": "the flat ~/.local/bin/korid, byte-identical to the backup",
+    "unit": "byte-identical to the backup",
+    "lib_kori": "removed",
+    "active_profile": "Onboard safe"
+  }
+}

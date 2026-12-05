@@ -13,6 +13,9 @@
 | 1.5 | 2026-12-04 | Arthur Jean | EP-001 certified by review: `check` compares versions by SemVer precedence (a signed `1.2.3+build` was offered to 1.2.3 as an update); three findings left open as decisions under Open Questions |
 | 1.6 | 2026-12-04 | Arthur Jean | EP-002 implemented: `status`, `download` and `apply` exist; the unit's `ExecStart` is quoted and `install.sh` refuses a prefix holding `"` or `\`; `KORI_UPDATE_ROOT` and two fault hooks are debug-only; the leftover sweep runs for commands that take the lock; `--package` is deferred to US-014; `apply` records its `from` before the switch; the Arch smoke assertions proven by a rehearsal |
 | 1.7 | 2026-12-04 | Arthur Jean | EP-002 certified by review, after four fixes: `apply` records `unit_changed` before writing the unit, so a retry after a cut no longer reports it unchanged; `apply` of the live version with no switch recorded removes no version; `install.sh` points a missing `current` at the new version before relinking a flat install; legacy detection compares the unit's directory resolved. One finding left open for EP-003 under Open Questions (the new orchestrator cannot apply a legacy install) |
+| 1.8 | 2026-12-04 | Arthur Jean | EP-003 implemented: US-012 measured on the Kraken (median 913.5 ms, max 954 ms, window 20 s, `restart_safe: true`), restarts spaced because systemd refuses a sixth start in 10 s; `restart` and `rollback` exist; the window-side spawn criteria of US-010 move to US-019; a legacy install is adopted by `download` (Open Question decided); the new daemon is told from the old by its `MainPID`; an answer with another version is `version_mismatch`, never a rollback; the machine run of the DoD is left to the operator |
+| 1.9 | 2026-12-04 | Arthur Jean | EP-003 reviewed: US-010, US-011 and US-012 certified; `restart` now records the device rule's `root_command` in `update.json`, which the reopened window could not read anywhere else; two findings left open under Open Questions; the epic stays in review until the operator's run on the development machine |
+| 1.10 | 2026-12-05 | Arthur Jean | EP-003 certified: the Definition of Done run on the development machine (`docs/update-restart-dod.json`): N to N+1 `ok` with the window reopened, a failing N+1 rolled back to N; two findings from that run recorded under Open Questions |
 
 ## Problem Statement
 
@@ -468,6 +471,10 @@ One action applies the staged version, restarts the daemon and the window onto i
 - A fixture N+1 whose `korid` exits at start ends with N running again, and `update.json` records `outcome: rolled_back`.
 - `docs/update-restart-validation.json` records `restart_safe: true`.
 
+*1.8: the first two runs are proven by `crates/update/tests/restart.rs`, which runs the real binaries against a private `dbus-daemon` on which the test plays systemd, starting the unit's `ExecStart` on `RestartUnit` and answering `Hello` over the real socket with the version it printed. The run on the development machine itself, window reopened, is left to the operator (decided 2026-12-04): its `~/.local` holds a flat `korid` with no `kori-update`, so it needs a tarball install there first.*
+
+*1.10: all three proven on the development machine on 2026-12-05, recorded in `docs/update-restart-dod.json`. N = 0.1.1 was installed with `install.sh` from this branch's tarball, N+1 = 0.1.2 from a copy whose version alone was raised. The update ended `ok` in 2 s with `korictl version` reporting 0.1.2 for `korictl` and the daemon, and a `kori` window running from `lib/kori/0.1.2`. A 0.1.3 whose `korid` exits at start ended `rolled_back` after the 20 s window, with 0.1.1 answering again and its window reopened. "Window reopened" is proven by the process's `/proc` exe path, its socket on the Wayland compositor and the daemon listing its pid as a client named `kori`, not by a capture: GPUI exposes no accessibility tree and the session refuses desktop capture. "Onboard safe" stayed active throughout (firmware Kraken Base 2.0.0, RGB Controller 1.5.0), and the original flat install was restored byte for byte.*
+
 #### US-012: Measure the daemon restart on real hardware
 **Description:** As the maintainer, I want the daemon restart measured on the owned Kraken before the restart is built on it, so that the validation window and the safety of a restart rest on measurement.
 
@@ -475,14 +482,20 @@ One action applies the staged version, restarts the daemon and the window onto i
 **Dependencies:** None
 
 **Acceptance Criteria:**
-- [ ] Given `korid` running with a cooling program active, when `systemctl --user restart korid` is issued 10 times, then the time from each call to a successful `korictl version` is recorded.
-- [ ] Given those 10 times, when the run ends, then their median and maximum are recorded.
-- [ ] Given each restart, when `korictl telemetry` is read before and after, then the pump and fan readings of both reads are recorded.
-- [ ] Given a channel reading zero after a restart where it read non-zero before, when recorded, then the result file's `restart_safe` is `false`.
-- [ ] Given the run, when it ends, then `docs/update-restart-validation.json` records the firmware, the Kori version and every measurement.
-- [ ] Given a maximum of at most 10 s, when the file is written, then its `validation_window_s` is 20.
-- [ ] Given a maximum above 10 s, when the file is written, then its `validation_window_s` is twice the maximum, rounded up to a whole second.
-- [ ] Given the run, when it ends, then `korictl status` shows the cooling program that was active before it started.
+- [x] Given `korid` running with a cooling program active, when `systemctl --user restart korid` is issued 10 times, then the time from each call to a successful `korictl version` is recorded.
+  - *`scripts/measure-restart.sh`, run on 2026-12-04 against the owned Kraken (Kraken Base firmware 2.0.0, RGB Controller 1.5.0) with "Onboard safe" active. A first run restarting back to back had its fifth restart refused ("start of the service was attempted too often": `StartLimitBurst=5` in `StartLimitIntervalSec=10s`) and left `korid` stopped until it was started again by hand within the minute. The script now spaces restarts by 4 s and, on a refused restart, clears the limit and starts the daemon again before stopping; `restart` calls `ResetFailedUnit` before a rollback restart for the same reason.*
+- [x] Given those 10 times, when the run ends, then their median and maximum are recorded.
+  - *Median 913.5 ms, maximum 954 ms.*
+- [x] Given each restart, when `korictl telemetry` is read before and after, then the pump and fan readings of both reads are recorded.
+  - *"After" is the first Kraken sample the new daemon takes after the restart call, waited for up to 10 s.*
+- [x] Given a channel reading zero after a restart where it read non-zero before, when recorded, then the result file's `restart_safe` is `false`.
+  - *A restart that never answers also makes it `false`. Every recorded pair kept the pump near 2 950 rpm and the fan near 1 750 rpm.*
+- [x] Given the run, when it ends, then `docs/update-restart-validation.json` records the firmware, the Kori version and every measurement.
+- [x] Given a maximum of at most 10 s, when the file is written, then its `validation_window_s` is 20.
+- [x] Given a maximum above 10 s, when the file is written, then its `validation_window_s` is twice the maximum, rounded up to a whole second.
+  - *Computed by the script's `jq` program; the branch is not exercised by this run's 954 ms maximum.*
+- [x] Given the run, when it ends, then `korictl status` shows the cooling program that was active before it started.
+  - *Recorded as `active_profile` before and after ("Onboard safe" both) and `cooling_unchanged: true`, the committed program compared whole.*
 
 #### US-010: Apply and restart from the new `kori-update`
 **Description:** As the operator, I want one restart action to switch to the installed version, restart `korid`, and reopen the window only once the daemon proves it runs that version, so that I never end with a window and a daemon from different releases.
@@ -491,20 +504,29 @@ One action applies the staged version, restarts the daemon and the window onto i
 **Dependencies:** Blocked by US-007, US-009, US-012
 
 **Acceptance Criteria:**
-- [ ] Given a restart request, when the window spawns the orchestrator, then it uses the `orchestrator` path from the last `downloaded` event, or the stable `kori-update` path when there is none.
-- [ ] Given that spawn, when it happens, then its arguments are `restart --wait-pid <window pid>`, followed by `--apply <version>` when the state is `Ready` with route `self`.
-- [ ] Given that spawn, when the window exits, then the orchestrator keeps running, because it was started in its own process group.
-- [ ] Given `restart --wait-pid`, when it starts, then it waits for that process to exit through `pidfd_open` for at most 10 s.
-- [ ] Given the wait ends, when the orchestrator logs, then the log carries the observed wait in milliseconds.
-- [ ] Given `--apply <version>`, when the window has exited, then the US-009 switch runs before anything else is restarted.
-- [ ] Given the user unit's `NeedDaemonReload` is true, when the switch is done, then the systemd Manager's `Reload` is called over the session bus.
-- [ ] Given the daemon is restarted, when it happens, then `RestartUnit("korid.service", "replace")` is called over the session bus, and no subprocess is started for it.
-- [ ] Given the crate's compiled-in validation window, when a test reads `docs/update-restart-validation.json`, then the two values are equal.
-- [ ] Given `Hello` succeeds with `daemon_version` equal to the orchestrator's version within that window, when validation ends, then the stable-path `kori` is launched without a shell and `update.json` records `outcome: ok`.
-- [ ] Given `korid.service` not loaded or not active, or no reachable session bus, when `restart` runs, then no process is signalled.
-- [ ] Given the same condition, when `restart` ends, then `kori` is launched and `outcome: daemon_unmanaged` is recorded.
-- [ ] Given `daemon_version` still different after the restart, when validation ends, then no second restart is attempted and `outcome: version_mismatch` records both versions.
-- [ ] Given the arguments `restart --wait-pid <pid> [--apply <version>]`, when a test parses them, then they are accepted unchanged, pinning them as a contract between versions.
+- [ ] ~~Given a restart request, when the window spawns the orchestrator, then it uses the `orchestrator` path from the last `downloaded` event, or the stable `kori-update` path when there is none.~~ **Moved to US-019** (1.8, decided 2026-12-04): the window holds no update state before US-015, so a spawn written now would have no caller.
+- [ ] ~~Given that spawn, when it happens, then its arguments are `restart --wait-pid <window pid>`, followed by `--apply <version>` when the state is `Ready` with route `self`.~~ **Moved to US-019.**
+- [ ] ~~Given that spawn, when the window exits, then the orchestrator keeps running, because it was started in its own process group.~~ **Moved to US-019.**
+- [x] Given `restart --wait-pid`, when it starts, then it waits for that process to exit through `pidfd_open` for at most 10 s.
+  - *A PID that no longer exists counts as exited. `restart.rs` unit tests hold both ends: a process that exits after 0.3 s is waited for 0.3 s, and one that does not is given up on at the limit.*
+- [x] Given the wait ends, when the orchestrator logs, then the log carries the observed wait in milliseconds.
+  - *The log is `$XDG_STATE_HOME/kori/update.log`, also echoed on stderr: the window that spawned the orchestrator has exited, so its pipes may lead nowhere. `update.json` keeps the same figure as `waited_ms`.*
+- [x] Given `--apply <version>`, when the window has exited, then the US-009 switch runs before anything else is restarted.
+- [x] Given the user unit's `NeedDaemonReload` is true, when the switch is done, then the systemd Manager's `Reload` is called over the session bus.
+  - *Read with property caching off, so the value is the one after `apply` rewrote the unit. Removing the call was verified to fail the test.*
+- [x] Given the daemon is restarted, when it happens, then `RestartUnit("korid.service", "replace")` is called over the session bus, and no subprocess is started for it.
+  - *Through zbus 5.19, already in the graph through GPUI. The new daemon is told from the old one by the unit's `MainPID`, not by its version: an old daemon answering in the instant before systemd stops it would otherwise pass for a new one reporting the old version.*
+- [x] Given the crate's compiled-in validation window, when a test reads `docs/update-restart-validation.json`, then the two values are equal.
+  - *`VALIDATION_WINDOW` in `crates/update/src/restart.rs`, 20 s. A debug-only `KORI_UPDATE_TEST_VALIDATION_MS` shortens it for the tests of a daemon that never answers; a release binary neither reads nor contains it.*
+- [x] Given `Hello` succeeds with `daemon_version` equal to the orchestrator's version within that window, when validation ends, then the stable-path `kori` is launched without a shell and `update.json` records `outcome: ok`.
+  - *Launched with `execve` on the stable path, in its own process group, stdio detached. Every outcome launches it, a failed `apply` included, except a terminal `rollback`. The final event is `restarted`, exit 0 for `ok` and `daemon_unmanaged` and 1 otherwise; a failed `apply` ends instead with its own `failed` event, exit 1, and records no outcome (see Open Questions). `update.json` keeps the outcome and, since the review of 1.8, the `root_command` of a changed device rule, because the `restarted` line goes to a window that has exited.*
+- [x] Given `korid.service` not loaded or not active, or no reachable session bus, when `restart` runs, then no process is signalled.
+- [x] Given the same condition, when `restart` ends, then `kori` is launched and `outcome: daemon_unmanaged` is recorded.
+  - *With `reason` `no_session_bus`, `unit_not_loaded` or `unit_not_active`. A staged version is still applied: the operator restarts the daemon they run by hand.*
+- [x] Given `daemon_version` still different after the restart, when validation ends, then no second restart is attempted and `outcome: version_mismatch` records both versions.
+  - *As `expected_version` and `daemon_version`. A daemon that refuses this release's protocol is the same case, with `reason: unsupported_protocol` and no version to record. A new daemon that answers is kept even on a tarball update: rolling back is for a daemon that does not answer (US-011).*
+- [x] Given the arguments `restart --wait-pid <pid> [--apply <version>]`, when a test parses them, then they are accepted unchanged, pinning them as a contract between versions.
+  - *`command.rs` spells the words out rather than building them from the parser, and refuses any other order.*
 
 #### US-011: Roll a tarball update back automatically
 **Description:** As the operator, I want a tarball update whose daemon fails to start to return to the previous version on its own, so that an update never leaves my cooling without its daemon.
@@ -513,14 +535,18 @@ One action applies the staged version, restarts the daemon and the window onto i
 **Dependencies:** Blocked by US-010
 
 **Acceptance Criteria:**
-- [ ] Given `method: tarball` and no `Hello` with the new version within the validation window, when validation fails, then `current` is switched back to the `from` version in `update.json`.
-- [ ] Given the switch back, when it completes, then `korid` is restarted and the stable-path `kori` is launched.
-- [ ] Given the rollback, when it completes, then `update.json` records `outcome: rolled_back` with `from`, `to` and the failure reason.
-- [ ] Given the rollback, when it completes, then the failed version's directory remains.
-- [ ] Given the failed version's directory, when the next `apply` succeeds, then it is deleted.
-- [ ] Given `method: deb` or `rpm` and a failed validation, when it ends, then no file is changed, `kori` is launched, and `outcome: daemon_failed` is recorded.
-- [ ] Given a working daemon and a previous version present, when `kori-update rollback` runs from a terminal, then `current` is switched to the previous version and `korid` is restarted.
-- [ ] Given no previous version directory, when `kori-update rollback` runs, then nothing changes and it exits non-zero with reason `no_previous_version`.
+- [x] Given `method: tarball` and no `Hello` with the new version within the validation window, when validation fails, then `current` is switched back to the `from` version in `update.json`.
+  - *"No `Hello` with the new version" is read as no new daemon process answering at all; one that answers another version is US-010's `version_mismatch`. Only a switch this run made is undone: `restart` without `--apply` has nothing to go back to and records `daemon_failed`. The previous version's unit is written back too.*
+- [x] Given the switch back, when it completes, then `korid` is restarted and the stable-path `kori` is launched.
+  - *After `ResetFailedUnit`, so the start limit US-012 ran into cannot refuse the restart onto the previous version.*
+- [x] Given the rollback, when it completes, then `update.json` records `outcome: rolled_back` with `from`, `to` and the failure reason.
+- [x] Given the rollback, when it completes, then the failed version's directory remains.
+- [x] Given the failed version's directory, when the next `apply` succeeds, then it is deleted.
+  - *`update.json` keeps it as `failed_version` until then.*
+- [x] Given `method: deb` or `rpm` and a failed validation, when it ends, then no file is changed, `kori` is launched, and `outcome: daemon_failed` is recorded.
+- [x] Given a working daemon and a previous version present, when `kori-update rollback` runs from a terminal, then `current` is switched to the previous version and `korid` is restarted.
+  - *The previous version is the newest installed one below the live one. The window is not launched: it may be what misbehaves. The event is `rolled_back`, and `update.json` records the undone update with `reason: operator`, so the version left is removed by the next `apply`.*
+- [x] Given no previous version directory, when `kori-update rollback` runs, then nothing changes and it exits non-zero with reason `no_previous_version`.
 
 ---
 
@@ -647,7 +673,7 @@ The window shows the update state in one button beside the Settings gear, drives
 **Description:** As the operator, I want each click to perform the action its state names, with a confirmation before any restart, so that nothing restarts my cooling daemon by surprise.
 
 **Priority:** P0
-**Dependencies:** Blocked by US-016, US-018, US-011, US-014
+**Dependencies:** Blocked by US-016, US-018, US-010, US-011, US-014
 
 **Acceptance Criteria:**
 - [ ] Given `Idle`, `UpToDate` or `Failed { context: check }`, when clicked, then `kori-update check` runs.
@@ -660,6 +686,10 @@ The window shows the update state in one button beside the Settings gear, drives
 - [ ] Given that confirmation, when shown, then its buttons are "Restart" and "Not now".
 - [ ] Given "Restart" chosen in state `Ready` with route `self`, when the hand-off runs, then it passes `--apply <version>`.
 - [ ] Given "Restart" chosen in state `RestartNeeded`, when the hand-off runs, then it passes no `--apply`.
+- [ ] Given a restart request, when the window spawns the orchestrator, then it uses the `orchestrator` path from the last `downloaded` event, or the stable `kori-update` path when there is none.
+  - *Moved from US-010 in 1.8, with the two below: this story is the first with a caller for the spawn.*
+- [ ] Given that spawn, when it happens, then its arguments are `restart --wait-pid <window pid>`, followed by `--apply <version>` when the state is `Ready` with route `self`.
+- [ ] Given that spawn, when the window exits, then the orchestrator keeps running, because it was started in its own process group.
 - [ ] Given "Not now", Escape or a click outside, when the confirmation closes, then no process is spawned.
 - [ ] Given `Checking`, `Downloading` or `Installing`, when clicked, then no process is spawned.
 - [ ] Given a `manual` event, when received, then the command is on the clipboard and the tooltip shows it.
@@ -707,7 +737,11 @@ The window shows the update state in one button beside the Settings gear, drives
 - **Key custody.** Where the minisign secret key and its passphrase are backed up is the operator's decision, outside this repository. A leaked key lets an attacker sign a release until a rotation through `kori-release-next.pub` ships. No story can validate custody, so it is recorded here rather than as an assumption.
 - **Signing isolation (EP-001 review).** The `build` job compiles the whole dependency graph and then receives `MINISIGN_SECRET_KEY` and `MINISIGN_PASSWORD` in the same job, which also holds `id-token: write`. A compromised build script could leave a process that reads the key from the signing step. Moving signing and attestation into a job that only downloads the artifact, rechecks its digests and signs closes that; it needs a rehearsal with the secrets to prove.
 - **One release per check (EP-001 review).** `check` resolves `releases/latest/download/` twice, once per file. A publication landing between the two requests pairs the signature of N with the manifest of N+1 and reports `refused: bad_signature` on a healthy release. Fetching `SHA256SUMS` from the tag path the signature's redirect named would close it, but changes US-002's request criterion.
-- **The orchestrator of a legacy install (EP-002 review).** `downloaded` names `<root>/lib/kori/<version>/bin/kori-update` as the orchestrator, and US-010 has it run `restart --apply`. On a `tarball_legacy` install there is no `current` yet, so that binary detects itself as `source` and answers `not_self_updatable` (reproduced with a scratch home), and its own version is not the flat files' version `migrate` needs. Recommended: `download` moves a legacy install into the versioned layout first, under the lock and at the running version, so `kori --version` does not change and the orchestrator then finds `current`. That bends US-008's "nothing live changes", so it is decided with US-010 rather than in EP-002's review.
+- **The orchestrator of a legacy install (EP-002 review). Decided 2026-12-04 (1.8):** `download` moves a legacy install into the versioned layout first, under the lock and at the running version, once a newer release is known and before its tarball is fetched. `kori --version` does not change, every stable path becomes a link through `current`, and the staged orchestrator then detects a tarball install (`tests/apply.rs`, `download_adopts_a_legacy_install_so_its_orchestrator_can_apply`). This bends US-008's "nothing live changes" for that one case: the bytes run stay the same, the paths to them do not.
+- **A failed `apply` inside `restart` (EP-003 review).** `restart --apply` that cannot switch (`not_staged`, `no_space`, `io`) relaunches the window and prints `failed`, but writes no `outcome` to `update.json`. The reopened window therefore finds nothing to show and offers the same restart again. Recording it as an outcome (for example `apply_failed` with the failure as `reason`) needs a message in Edge Cases & Error States, so it is left to US-016's design rather than added to the contract here.
+- **The lock table test runs in-process (EP-003 review).** `every_locked_command_is_busy_while_another_run_holds_the_lock` in `crates/update/src/main.rs` calls `execute` with the test's own environment. If a regression dropped the lock from `restart`, the sample `restart --wait-pid 4242` would reach the developer's real session bus and restart the real `korid` once (a restart US-012 measured as safe) before the test failed. Running that table through the binary with a cleared environment, as `tests/restart.rs` does, would close it.
+- **The device rule is compared byte for byte (EP-003 run).** On the development machine, `/etc/udev/rules.d/70-kori.rules` differs from the shipped rule only in three comment lines, so every `apply` carried the five root commands although the rule grants the same access. Comparing the rule without comments, or the rules alone, would spare the operator a needless `sudo`; byte equality is the safe direction, so it stays until decided.
+- **`kori --version` does not exist (EP-003 run).** The window has no `--version` flag: run that way, it opens a window. EP-002's Definition of Done reads the version through it, and its tests pass because they stand a script in for `kori`. The EP-003 run identified the window by its executable path instead. Adding the flag, or rewording that DoD to `korictl version`, settles it.
 - **Prerelease tags (EP-001 review).** `release.yml` accepts a `1.3.0-rc.1` tag and publishes it without `--prerelease`, so it would become `latest` and every stable install would be offered it. Passing `--prerelease` for a version holding `-` keeps prereleases out of the feed.
 
 ## Files NOT to Modify
