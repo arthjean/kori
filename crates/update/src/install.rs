@@ -82,6 +82,7 @@ impl Install {
             kori: text(&self.kori),
             korid: text(&self.korid),
             kori_update: text(&self.kori_update),
+            last_outcome: None,
         }
     }
 }

@@ -5,7 +5,7 @@
 //!
 //! Whether a command holds the run lock is declared here, once per command, by
 //! an exhaustive `match`: a new command does not compile until it states
-//! whether it touches the network or the install. The dispatcher takes the lock
+//! whether it writes the install or the update state. The dispatcher takes the lock
 //! from that answer alone, so no command can forget to.
 
 use std::path::PathBuf;
@@ -50,11 +50,14 @@ pub enum Command {
     },
     /// Go back to the newest installed version below the live one.
     Rollback,
+    /// Print the notes of a release, believed only when their digest is the
+    /// one its signed manifest lists.
+    Notes(semver::Version),
 }
 
 impl Command {
-    /// Whether this command reaches the network or changes the install, and
-    /// so runs only while it holds the run lock.
+    /// Whether this command changes the install or `update.json`, and so
+    /// runs only while it holds the run lock. `check` writes when it ran.
     pub fn needs_lock(&self) -> bool {
         match self {
             Command::Check { .. }
@@ -63,9 +66,13 @@ impl Command {
             | Command::Apply(_)
             | Command::Restart { .. }
             | Command::Rollback => true,
+            // Reaches the network but writes nothing at all. The window runs
+            // it when its popover opens, so holding the lock would answer
+            // `busy` to the download or the restart clicked right after.
+            Command::Notes(_)
             // Offline and limited to its own file, written by an atomic rename;
             // or, for `status`, reading only.
-            Command::VerifyRelease(_)
+            | Command::VerifyRelease(_)
             | Command::ShowConfig
             | Command::SetConfig { .. }
             | Command::Status => false,
@@ -102,6 +109,7 @@ impl Command {
                 words
             }
             Command::Rollback => vec!["rollback".into()],
+            Command::Notes(version) => vec!["notes".into(), version.to_string()],
         }
     }
 
@@ -129,6 +137,7 @@ impl Command {
                 apply: Some(semver::Version::new(99, 0, 0)),
             },
             Command::Rollback,
+            Command::Notes(semver::Version::new(99, 0, 0)),
         ]
     }
 }
@@ -159,6 +168,7 @@ pub fn parse(words: &[&str]) -> Option<Invocation> {
             apply: Some(semver::Version::parse(version).ok()?),
         },
         ["rollback"] => Command::Rollback,
+        ["notes", version] => Command::Notes(semver::Version::parse(version).ok()?),
         _ => return None,
     };
     Some(Invocation::Run(command))
@@ -183,9 +193,10 @@ mod tests {
             Command::Apply(_) => 6,
             Command::Restart { .. } => 7,
             Command::Rollback => 8,
+            Command::Notes(_) => 10,
         }
     }
-    const VARIANTS: usize = 10;
+    const VARIANTS: usize = 11;
 
     #[test]
     fn the_samples_cover_every_command() {

@@ -214,12 +214,7 @@ pub fn receive(
         Ok(())
     })?;
     file.sync_all().map_err(|e| write_failure(&e))?;
-    Ok(digest
-        .finish()
-        .as_ref()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect())
+    Ok(hex(digest.finish().as_ref()))
 }
 
 /// Unpacks `archive` into `staging`, refusing anything but plain files and
@@ -341,6 +336,15 @@ fn place(lib: &Path, staging: &Path, version: &str) -> Result<(), Failure> {
         std::fs::remove_dir_all(&target).map_err(|_| Failure::Io)?;
     }
     std::fs::rename(staging, &target).map_err(|e| write_failure(&e))
+}
+
+/// The lowercase hexadecimal SHA-256 of `bytes`, as a manifest states it.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(ring::digest::digest(&SHA256, bytes).as_ref())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

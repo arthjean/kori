@@ -249,6 +249,29 @@ pub fn record_outcome(dirs: &Dirs, ended: &Ended) -> Result<(), Failure> {
     write_state(dirs, &state)
 }
 
+/// The outcome the last `restart` or `rollback` recorded, if any.
+pub fn last_outcome(dirs: &Dirs) -> Option<crate::event::LastOutcome> {
+    let state = read_state(dirs);
+    let text = |key: &str| {
+        state
+            .get(key)
+            .and_then(|value| value.as_str())
+            .map(str::to_owned)
+    };
+    Some(crate::event::LastOutcome {
+        outcome: text("outcome")?,
+        at: state
+            .get("outcome_at")
+            .and_then(serde_json::Value::as_u64)?,
+        expected_version: text("expected_version"),
+        daemon_version: text("daemon_version"),
+        reason: text("reason"),
+        from: text("from"),
+        to: text("to"),
+        root_command: text("root_command"),
+    })
+}
+
 /// The version a rollback left behind, until an `apply` removes it.
 pub fn failed_version(dirs: &Dirs) -> Option<String> {
     read_state(dirs)

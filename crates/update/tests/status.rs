@@ -184,3 +184,29 @@ fn a_binary_in_the_build_directory_is_a_source_build() {
     let bin = std::fs::canonicalize(BUILD).unwrap();
     assert_paths(&status, bin.parent().unwrap());
 }
+
+#[test]
+fn status_carries_the_outcome_the_last_restart_recorded() {
+    let sandbox = Sandbox::new("status-outcome");
+    sandbox.install_version(env!("CARGO_PKG_VERSION"));
+    let stable_status = || {
+        let run = Run::from(sandbox.stable().arg("status").output_retry().unwrap());
+        run.assert_event("status")
+    };
+    assert!(stable_status().get("last_outcome").is_none());
+
+    std::fs::create_dir_all(sandbox.state_dir()).unwrap();
+    std::fs::write(
+        sandbox.state_dir().join("update.json"),
+        r#"{"outcome":"rolled_back","outcome_at":1764900000,"expected_version":"0.1.3",
+            "reason":"no_answer","from":"0.1.1","to":"0.1.3","failed_version":"0.1.3"}"#,
+    )
+    .unwrap();
+    let outcome = &stable_status()["last_outcome"];
+    assert_eq!(outcome["outcome"], "rolled_back");
+    assert_eq!(outcome["at"], 1_764_900_000);
+    assert_eq!(outcome["from"], "0.1.1");
+    assert_eq!(outcome["to"], "0.1.3");
+    assert_eq!(outcome["reason"], "no_answer");
+    assert!(outcome.get("daemon_version").is_none());
+}

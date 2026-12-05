@@ -83,6 +83,9 @@ Commands:
                             the window. Logs to $XDG_STATE_HOME/kori/update.log.
   rollback                  Switch a tarball install back to the newest
                             version below the live one and restart korid.
+  notes <version>           Print the release notes of <version>, the latest
+                            signed release, only if their SHA-256 is the one
+                            its signed manifest lists.
   --version                 Print the version.
 
 Exit status: 0 done, 1 failed, 2 refused (the release could not be trusted),
@@ -208,9 +211,11 @@ fn execute(
         Command::SetConfig { auto_check } => {
             context().map(|context| set_config(&context.dirs, *auto_check))
         }
-        Command::Status => {
-            context().map(|context| Event::Status(Box::new(context.install().status(VERSION))))
-        }
+        Command::Status => context().map(|context| {
+            let mut status = context.install().status(VERSION);
+            status.last_outcome = local::last_outcome(&context.dirs);
+            Event::Status(Box::new(status))
+        }),
         Command::Download { package } => {
             context().map(|context| download(&context, *package, out, err))
         }
@@ -232,6 +237,7 @@ fn execute(
         Command::Rollback => {
             context().map(|context| restart::rollback(&context.dirs, &context.install(), err))
         }
+        Command::Notes(version) => return notes(version, err),
         Command::Apply(version) => context().map(|context| {
             switch::apply(&switch::Apply {
                 dirs: &context.dirs,
@@ -308,6 +314,63 @@ fn latest(client: &Client, feed: &Feed, err: &mut dyn Write) -> Result<Latest, B
     } else {
         Ok(Latest::NotNewer(release.version.to_string()))
     }
+}
+
+/// The notes of `version`, without the lock, since nothing is written. They
+/// are fetched from the same feed as the manifest that lists them, so only
+/// the latest release has a manifest this run can verify them against: any
+/// other version is `not_latest`, and nothing is printed but the event.
+fn notes(version: &semver::Version, err: &mut dyn Write) -> Event {
+    let feed = Feed::from_env(err);
+    let client = Client::new(CHECK_BUDGET);
+    let release = match verified_release(&client, &feed, err) {
+        Ok(release) => release,
+        Err(event) => return *event,
+    };
+    if release.version.cmp_precedence(version).is_ne() {
+        return failed(Failure::NotLatest);
+    }
+    let Some(entry) = release
+        .entries
+        .iter()
+        .find(|entry| entry.name == manifest::NOTES)
+    else {
+        return failed(Failure::NoArtifact);
+    };
+    // Capped at 64 KiB by `fetch`, which refuses a longer body unread.
+    let bytes = match client.fetch(&feed, manifest::NOTES) {
+        Ok(bytes) => bytes,
+        Err(FetchError::Refused(_)) => return failed(Failure::TooLarge),
+        Err(error) => return fetch_event(error),
+    };
+    if stage::sha256_hex(&bytes) != entry.sha256 {
+        return failed(Failure::DigestMismatch);
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Event::Notes {
+            version: release.version.to_string(),
+            text,
+        },
+        Err(_) => failed(Failure::DigestMismatch),
+    }
+}
+
+/// The latest signed release whatever its version, for `notes`.
+fn verified_release(
+    client: &Client,
+    feed: &Feed,
+    err: &mut dyn Write,
+) -> Result<Release, Box<Event>> {
+    let keys = keys::trusted(err).map_err(failed)?;
+    let signature = match client.fetch(feed, SIGNATURE) {
+        Ok(bytes) => bytes,
+        Err(FetchError::NotFound) => return Err(Event::NoRelease.into()),
+        Err(error) => return Err(fetch_event(error).into()),
+    };
+    let sums = client
+        .fetch(feed, SUMS)
+        .map_err(|error| Box::new(fetch_event(error)))?;
+    manifest::verify(&sums, &signature, &keys).map_err(|reason| Event::Refused { reason }.into())
 }
 
 /// Downloads and stages the latest release, with the lock held. An install

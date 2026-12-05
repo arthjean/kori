@@ -82,6 +82,9 @@ pub enum Failure {
     NotPackageInstall,
     /// PackageKit ended the transaction without installing the package.
     Packagekit,
+    /// `notes` asked for a release the feed's latest signed manifest is not,
+    /// so no manifest vouches for its notes.
+    NotLatest,
 }
 
 /// One event, the `event` field naming its kind.
@@ -168,6 +171,9 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         root_command: Option<String>,
     },
+    /// A release's notes, as plain text, whose SHA-256 is the one its signed
+    /// manifest lists. Markup in them is the reader's to leave uninterpreted.
+    Notes { version: String, text: String },
     /// `rollback` switched `current` from `from` back to `to`.
     RolledBack {
         from: String,
@@ -220,6 +226,33 @@ pub struct Status {
     pub kori: String,
     pub korid: String,
     pub kori_update: String,
+    /// How the last `restart` or `rollback` ended, as `update.json` keeps
+    /// it, so the window it reopened can say so once: the `restarted` line
+    /// reached a window that had exited.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_outcome: Option<LastOutcome>,
+}
+
+/// The outcome `update.json` records, with what a message about it names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LastOutcome {
+    /// One of [`Outcome::as_str`].
+    pub outcome: String,
+    /// When it was recorded, in seconds since the epoch. Tells one outcome
+    /// from the next, which is how the window remembers having shown it.
+    pub at: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daemon_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root_command: Option<String>,
 }
 
 /// How a copy of Kori was installed.
