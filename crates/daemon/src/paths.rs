@@ -3,15 +3,20 @@
 
 //! Where the daemon keeps its socket, locks and configuration.
 //!
-//! Every path is per-user and inside a directory the user already owns. The
+//! Two layouts. The machine's service gets both directories from systemd
+//! (`RuntimeDirectory=` and `StateDirectory=`), owned by the service's own
+//! user. A session daemon keeps them in directories its user already owns. The
 //! daemon creates nothing outside them and never needs root.
 
 use std::path::PathBuf;
 
-use kori_core::ipc::{SOCKET_FILE_NAME, runtime_dir_from_env, socket_path_from_env};
+use kori_core::ipc::{SOCKET_FILE_NAME, Scope, daemon_socket_path_from_env, runtime_dir_from_env};
 
 /// Overrides the configuration directory. Used by tests.
 pub const CONFIG_DIR_ENV: &str = "KORI_CONFIG_DIR";
+
+/// Set by systemd for a unit declaring `StateDirectory=`.
+pub const SYSTEMD_STATE_DIR_ENV: &str = "STATE_DIRECTORY";
 
 const APP_DIR: &str = "kori";
 
@@ -21,28 +26,37 @@ pub struct Paths {
     pub runtime_dir: PathBuf,
     pub config_dir: PathBuf,
     pub socket: PathBuf,
+    /// Whose daemon this is, which decides who may connect.
+    pub scope: Scope,
 }
 
 impl Paths {
-    /// Resolve from the environment, following the XDG base directory spec.
+    /// Resolve from the environment: systemd's directories for the machine's
+    /// service, the XDG base directories for a session daemon.
     ///
     /// The runtime directory and the socket come from `kori_core::ipc`, which
     /// is the same code the client resolves them with. Two independent
     /// resolutions would let the daemon bind one path while the window looks
     /// for another.
     pub fn from_env() -> Self {
-        let config_dir = match env_path(CONFIG_DIR_ENV) {
-            Some(path) => path,
-            None => match env_path("XDG_CONFIG_HOME") {
+        let runtime = runtime_dir_from_env();
+        let config_dir = match (env_path(CONFIG_DIR_ENV), runtime.scope) {
+            (Some(path), _) => path,
+            (None, Scope::System) => match first_systemd_dir(SYSTEMD_STATE_DIR_ENV) {
+                Some(path) => path,
+                None => runtime.path.join("state"),
+            },
+            (None, _) => match env_path("XDG_CONFIG_HOME") {
                 Some(path) => path.join(APP_DIR),
                 None => home().join(".config").join(APP_DIR),
             },
         };
 
         Self {
-            runtime_dir: runtime_dir_from_env(),
+            runtime_dir: runtime.path,
             config_dir,
-            socket: socket_path_from_env(),
+            socket: daemon_socket_path_from_env(),
+            scope: runtime.scope,
         }
     }
 
@@ -54,7 +68,15 @@ impl Paths {
             runtime_dir,
             config_dir: config_dir.into(),
             socket,
+            scope: Scope::Override,
         }
+    }
+
+    /// The same paths, served as the machine's service. Used by tests of who
+    /// the service lets in.
+    pub fn as_system(mut self) -> Self {
+        self.scope = Scope::System;
+        self
     }
 
     pub fn config_file(&self) -> PathBuf {
@@ -75,10 +97,28 @@ impl Paths {
     }
 
     /// Create both directories with owner-only permissions.
+    ///
+    /// Except the service's runtime directory, which systemd created and every
+    /// local client has to be able to enter to reach the socket. Who may then
+    /// talk to the daemon is decided per connection from the kernel's peer
+    /// credentials, not by the directory's mode.
     pub fn ensure(&self) -> std::io::Result<()> {
-        create_private_dir(&self.runtime_dir)?;
+        if self.scope == Scope::System {
+            std::fs::create_dir_all(&self.runtime_dir)?;
+        } else {
+            create_private_dir(&self.runtime_dir)?;
+        }
         create_private_dir(&self.config_dir)?;
         Ok(())
+    }
+
+    /// The mode the socket is given once bound: open to every local user for
+    /// the service, which authorizes each peer itself, owner-only otherwise.
+    pub fn socket_mode(&self) -> u32 {
+        match self.scope {
+            Scope::System => 0o666,
+            Scope::Override | Scope::Session => 0o600,
+        }
     }
 }
 
@@ -95,6 +135,14 @@ fn env_path(key: &str) -> Option<PathBuf> {
         Some(value) if !value.is_empty() => Some(PathBuf::from(value)),
         _ => None,
     }
+}
+
+/// The first of the colon-separated directories systemd put in `key`.
+fn first_systemd_dir(key: &str) -> Option<PathBuf> {
+    let value = std::env::var_os(key)?;
+    let value = value.to_string_lossy();
+    let first = value.split(':').next().unwrap_or_default();
+    (!first.is_empty()).then(|| PathBuf::from(first))
 }
 
 fn home() -> PathBuf {
@@ -122,8 +170,14 @@ mod tests {
         // Both sides resolve through `kori_core::ipc`. This fails the moment
         // either one grows its own fallback again.
         let paths = Paths::from_env();
-        assert_eq!(paths.socket, kori_core::ipc::socket_path_from_env());
-        assert_eq!(paths.runtime_dir, kori_core::ipc::runtime_dir_from_env());
+        assert_eq!(paths.socket, kori_core::ipc::daemon_socket_path_from_env());
+        assert_eq!(
+            paths.runtime_dir,
+            kori_core::ipc::runtime_dir_from_env().path
+        );
+        if paths.scope != Scope::System && !kori_core::ipc::system_socket_path().exists() {
+            assert_eq!(paths.socket, kori_core::ipc::socket_path_from_env());
+        }
         assert!(!paths.socket.starts_with("/tmp"), "{:?}", paths.socket);
     }
 
@@ -138,6 +192,30 @@ mod tests {
             let mode = std::fs::metadata(dir).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o700, "{dir:?} must not be readable by other users");
         }
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn the_service_socket_is_open_and_a_session_socket_is_not() {
+        let paths = Paths::new("/run/kori", "/var/lib/kori");
+        assert_eq!(paths.socket_mode(), 0o600);
+        assert_eq!(paths.as_system().socket_mode(), 0o666);
+    }
+
+    #[test]
+    fn the_service_runtime_directory_keeps_the_mode_systemd_gave_it() {
+        let base = std::env::temp_dir().join(format!("kori-paths-system-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("run")).unwrap();
+        std::fs::set_permissions(base.join("run"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let paths = Paths::new(base.join("run"), base.join("state")).as_system();
+        paths.ensure().unwrap();
+
+        let mode =
+            |dir: &std::path::Path| std::fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&paths.runtime_dir), 0o755);
+        assert_eq!(mode(&paths.config_dir), 0o700);
 
         std::fs::remove_dir_all(&base).unwrap();
     }

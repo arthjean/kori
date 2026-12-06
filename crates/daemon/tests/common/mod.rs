@@ -151,6 +151,17 @@ impl Harness {
     /// here, so there is a single place where a fixture is assembled and a
     /// single order in which a daemon comes up.
     pub fn start_on(name: &str, machine: Machine, prepare: impl FnOnce(&FakeSysfs, &Path)) -> Self {
+        Self::start_admitting(name, machine, prepare, None)
+    }
+
+    /// [`Self::start_on`], admitting peers by `access` instead of the rule the
+    /// daemon's scope implies.
+    pub fn start_admitting(
+        name: &str,
+        machine: Machine,
+        prepare: impl FnOnce(&FakeSysfs, &Path),
+        access: Option<kori_daemon::access::Access>,
+    ) -> Self {
         let unique = COUNTER.fetch_add(1, Ordering::Relaxed);
         let base =
             std::env::temp_dir().join(format!("kori-ipc-{name}-{}-{unique}", std::process::id()));
@@ -191,9 +202,12 @@ impl Harness {
         // panel redraw, so a test that waits on the daemon noticing something
         // waits on this. At the shipped one second per pass every such test
         // would spend a real second doing nothing.
-        let server = Server::attach(listener, daemon)
+        let mut server = Server::attach(listener, daemon)
             .with_frame_interval(machine.interval)
             .with_heartbeat(machine.heartbeat);
+        if let Some(access) = access {
+            server = server.with_access(access);
+        }
         let shutdown = server.shutdown_handle();
         let daemon = server.daemon();
         let thread = std::thread::spawn(move || server.run().unwrap());

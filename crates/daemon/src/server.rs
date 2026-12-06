@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use kori_core::display::FRAME_INTERVAL_MS;
 use kori_core::ipc::{HEARTBEAT_INTERVAL, IpcError, Request, Response, read_frame, write_frame};
 
+use crate::access::Access;
 use crate::state::Daemon;
 use crate::stream::{self, Hub};
 use crate::wake::{Alarm, Wake};
@@ -51,6 +52,8 @@ pub struct Server {
     /// releasing the state lock.
     hub: Arc<Hub>,
     heartbeat: Duration,
+    /// Who may connect and write, asked per connection and per write.
+    access: Arc<Access>,
 }
 
 /// Bind the socket with owner-only permissions.
@@ -62,6 +65,13 @@ pub struct Server {
 /// bind, which leaves one of them accepting on an inode no client can reach
 /// (`unix(7)`). The lock removes the race the probe only narrowed.
 pub fn bind_socket(path: &Path) -> std::io::Result<UnixListener> {
+    bind_socket_with_mode(path, 0o600)
+}
+
+/// Bind the socket and give it `mode`: [`crate::paths::Paths::socket_mode`],
+/// open to every local user for the machine's service, which then decides
+/// per peer through [`Access`].
+pub fn bind_socket_with_mode(path: &Path, mode: u32) -> std::io::Result<UnixListener> {
     match std::fs::remove_file(path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -69,14 +79,16 @@ pub fn bind_socket(path: &Path) -> std::io::Result<UnixListener> {
     }
 
     let listener = UnixListener::bind(path)?;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
     Ok(listener)
 }
 
 impl Server {
     /// Serve `daemon` on a listener that is already bound and reachable.
     pub fn attach(listener: UnixListener, daemon: Daemon) -> Self {
+        let access = Arc::new(Access::for_scope(daemon.scope()));
         Self {
+            access,
             listener,
             daemon: Arc::new(Mutex::new(daemon)),
             alarm: Arc::new(Alarm::new()),
@@ -93,6 +105,13 @@ impl Server {
     /// for the shipped one.
     pub fn with_heartbeat(mut self, interval: Duration) -> Self {
         self.heartbeat = interval;
+        self
+    }
+
+    /// Decide who may connect with `access` instead of the rule the daemon's
+    /// scope implies. A test states which users logind would report active.
+    pub fn with_access(mut self, access: Access) -> Self {
+        self.access = Arc::new(access);
         self
     }
 
@@ -225,10 +244,11 @@ impl Server {
             let hub = Arc::clone(&self.hub);
             let alarm = Arc::clone(&self.alarm);
             let heartbeat = self.heartbeat;
+            let access = Arc::clone(&self.access);
             // One thread per client. The state mutex, not the thread count,
             // is what serializes commands.
             let started = crate::wake::spawn("client", move || {
-                serve(stream, daemon, hub, alarm, heartbeat)
+                serve(stream, daemon, hub, alarm, heartbeat, &access)
             });
             // The connection went with the closure, so the client sees it
             // closed; the log says why.
@@ -335,6 +355,7 @@ fn serve(
     hub: Arc<Hub>,
     alarm: Arc<Alarm>,
     heartbeat: Duration,
+    access: &Access,
 ) {
     let peer = match peer_credentials(&stream) {
         Ok(peer) => peer,
@@ -344,20 +365,14 @@ fn serve(
         }
     };
 
-    // The socket lives in a directory only this user can enter, and the
-    // credential check makes that a guarantee rather than a side effect.
-    let own_uid = rustix::process::getuid().as_raw();
-    if peer.uid != own_uid {
+    // A session daemon's socket lives in a directory only its user can enter,
+    // and the service's is open to every local user: in both, the credential
+    // check is what decides, not the file mode.
+    if let Err(reason) = access.check(peer.uid) {
         // `reject` records the refusal, so it is not recorded again here: one
         // client turned away is one event, and the typed error says everything
         // the bare reason did.
-        reject(
-            &stream,
-            IpcError::PeerRejected {
-                reason: format!("peer uid {} does not own this daemon", peer.uid),
-            },
-            &daemon,
-        );
+        reject(&stream, IpcError::PeerRejected { reason }, &daemon);
         return;
     }
 
@@ -409,6 +424,21 @@ fn serve(
         if !handshake_done && !is_hello {
             let _ = write_frame(&mut writer, &Response::Error(IpcError::HandshakeRequired));
             return;
+        }
+
+        // Asked again for every write: a user admitted while at the machine
+        // may have switched away since, and the connection outlives that.
+        if request.writes()
+            && let Err(reason) = access.check(peer.uid)
+        {
+            note(&daemon, |daemon| {
+                daemon.record_client_rejected(reason.clone())
+            });
+            let refused = Response::Error(IpcError::PeerRejected { reason });
+            if write_frame(&mut writer, &refused).is_err() {
+                return;
+            }
+            continue;
         }
 
         let after_seq = match &request {

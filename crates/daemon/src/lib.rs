@@ -10,6 +10,7 @@
 //! permission is uncertain it stays up in read-only mode rather than forcing
 //! access.
 
+pub mod access;
 pub mod config;
 pub mod cooling;
 pub mod display;

@@ -461,6 +461,11 @@ impl Daemon {
         }
     }
 
+    /// Whose daemon this is: the machine's service or one session's.
+    pub fn scope(&self) -> kori_core::ipc::Scope {
+        self.paths.scope
+    }
+
     pub fn status(&self) -> DaemonStatus {
         DaemonStatus {
             daemon_version: DAEMON_VERSION.to_string(),

@@ -18,12 +18,22 @@ use kori_daemon::state::Daemon;
 use kori_daemon::{DAEMON_VERSION, Paths, Server};
 use kori_hardware_linux::SysfsRoot;
 
+/// The status a session daemon exits with when the machine's service already
+/// answers. The session unit names it in `RestartPreventExitStatus=`, so
+/// systemd does not start it again every few seconds for as long as the
+/// service runs.
+const EXIT_SERVICE_ANSWERS: u8 = 75;
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("korid: {message}");
-            ExitCode::FAILURE
+            if message.starts_with(SERVICE_ANSWERS) {
+                ExitCode::from(EXIT_SERVICE_ANSWERS)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
@@ -167,6 +177,10 @@ fn under_device_lock<R: serde::Serialize>(
         .ok_or_else(|| format!("{device} is not connected to this machine"))?;
 
     let paths = Paths::from_env();
+    // The service's device locks are in its own runtime directory and its open
+    // nodes belong to another user, so neither the lock below nor the scan of
+    // open nodes would see it holding the device.
+    refuse_beside_the_service(&paths)?;
     paths
         .ensure()
         .map_err(|error| format!("could not prepare {}: {error}", paths.runtime_dir.display()))?;
@@ -270,6 +284,30 @@ fn refuse_root() -> Result<(), String> {
     Ok(())
 }
 
+/// A session daemon does not start while the machine's service answers.
+///
+/// The two would bind different sockets and take different instance locks, so
+/// nothing else stops the second: it would open the same devices and leave the
+/// operator's window talking to whichever socket it found first. The service is
+/// what a package installs, so it is the one that stays. A daemon on overridden
+/// paths is a test or a fixture and is let through.
+const SERVICE_ANSWERS: &str = "refusing to start: the machine's korid service already answers";
+
+fn refuse_beside_the_service(paths: &Paths) -> Result<(), String> {
+    if paths.scope != kori_core::ipc::Scope::Session {
+        return Ok(());
+    }
+    let service = kori_core::ipc::system_socket_path();
+    if std::os::unix::net::UnixStream::connect(&service).is_ok() {
+        return Err(format!(
+            "{SERVICE_ANSWERS} at {}. Use it, or stop it first with \
+             `sudo systemctl stop korid.service`.",
+            service.display()
+        ));
+    }
+    Ok(())
+}
+
 fn emit_json(value: &impl serde::Serialize, what: &str) -> Result<(), String> {
     let json = serde_json::to_string_pretty(value)
         .map_err(|error| format!("could not encode the {what}: {error}"))?;
@@ -282,6 +320,7 @@ fn serve() -> Result<(), String> {
 
     let paths = Paths::from_env();
     let sysfs = SysfsRoot::from_env();
+    refuse_beside_the_service(&paths)?;
 
     paths
         .ensure()
@@ -296,8 +335,9 @@ fn serve() -> Result<(), String> {
     // Bound before the hardware is touched, so nothing is acquired by a
     // process that is about to exit, and before anything is printed, so the
     // banner cannot announce a socket that was never taken.
-    let listener = kori_daemon::server::bind_socket(&paths.socket)
-        .map_err(|error| format!("could not bind {}: {error}", paths.socket.display()))?;
+    let listener =
+        kori_daemon::server::bind_socket_with_mode(&paths.socket, paths.socket_mode())
+            .map_err(|error| format!("could not bind {}: {error}", paths.socket.display()))?;
 
     let daemon = Daemon::start(paths.clone(), &sysfs)
         .map_err(|error| format!("could not start: {error}"))?;
@@ -359,4 +399,19 @@ fn stop_on_signal(handle: kori_daemon::server::ShutdownHandle) -> Result<(), Str
     })
     .map_err(|error| format!("could not start the signal thread: {error}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_session_unit_does_not_retry_a_daemon_declining_beside_the_service() {
+        let unit = include_str!("../../../packaging/systemd/korid-session.service");
+        let prevented = unit
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("RestartPreventExitStatus="))
+            .map(str::trim);
+        assert_eq!(prevented, Some(EXIT_SERVICE_ANSWERS.to_string().as_str()));
+    }
 }

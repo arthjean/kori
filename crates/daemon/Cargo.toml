@@ -30,6 +30,11 @@ rustix.workspace = true
 # has nothing to trigger it. Only the `iterator` feature is used, which delivers
 # signals to an ordinary thread rather than running anything in a handler.
 signal-hook = { workspace = true }
+# MIT, already in the graph at this version through kori-update and gpui, with
+# the same default features. Asks logind whether a peer of the machine's
+# service is at the machine, over its stable D-Bus API. A session daemon never
+# connects to the bus. Rust 1.87, under the workspace's 1.90 floor.
+zbus = "5.19"
 
 [dev-dependencies]
 kori-hardware-linux = { workspace = true, features = ["testing"] }
