@@ -13,7 +13,7 @@ disagree, because each file is valid on its own while the set is wrong.
 Protocol and schema versions have their own record, with the condition each
 deprecated field is still waiting on: [`docs/schema-history.md`](./docs/schema-history.md).
 
-## Unreleased
+## 0.2.1 - 2026-12-06
 
 ### Upgrading
 
@@ -26,7 +26,13 @@ deprecated field is still waiting on: [`docs/schema-history.md`](./docs/schema-h
   account holds such a file, none is carried and the service starts on its
   safe defaults.
 - A tarball or source install still runs the daemon in your session. Its
-  daemon now declines to start while a package's service answers.
+  daemon now declines to start while a package's service answers, and exits
+  with code 75, which its unit's `RestartPreventExitStatus=75` keeps systemd
+  from retrying. The write probes take the same lock and decline the same way:
+  stop the service before running one.
+- Clients look for the service's socket, `/run/kori/kori.sock`, before their
+  session's. A script that names `$XDG_RUNTIME_DIR/kori/kori.sock` no longer
+  reaches the service; `korictl` or `KORI_SOCKET` does.
 
 ### Fixed
 
@@ -50,6 +56,23 @@ deprecated field is still waiting on: [`docs/schema-history.md`](./docs/schema-h
   write: a user who switched away keeps reading but cannot write, and an SSH
   login, which has no seat, is refused.
 - The window's message for an unreachable service names no command to run.
+- `kori-update restart` no longer restarts the machine's service, which the
+  package's install script already restarted with `try-restart`: it waits up
+  to the same 20 s window for the service to answer with the new version, and
+  reports `no_answer` when it does not, since a package has no previous
+  version to switch back to. A session daemon is restarted and rolled back as
+  before.
+
+### Security
+
+- The udev rule no longer tags the devices `uaccess`. logind's ACL let any
+  process of the user at the seat write to the controller past the daemon's
+  checks, and it broke the group: a later `chmod` became a change of the ACL
+  mask, so the service, in `kori`, was refused `/dev/hidraw14` while `ls -l`
+  read `crw-rw----+ root kori` (measured 2026-12-06). The `hidraw` nodes are
+  now `GROUP="kori"`, mode `0660`, and the Kraken's usbfs node mode `0664`,
+  so `lsusb -v` still reads it. The install script removes any ACL left on
+  those nodes and triggers udev again.
 
 ## 0.2.0 - 2026-12-05
 

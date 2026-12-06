@@ -100,6 +100,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.1" date="2026-12-06">
+      <description>
+        <p>Kori now runs as a service of the machine, enabled and started when the package is installed, with nothing to type.</p>
+        <ul>
+          <li>The cooling service starts at boot under its own unprivileged account and serves whoever is sitting at the machine</li>
+          <li>Upgrading carries your settings over from the earlier per-user service when one account on the machine holds them</li>
+          <li>Remote logins can no longer change your cooling, and only the service can open the devices</li>
+          <li>The application icon shows again after a tarball install is replaced by a package</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-05">
       <description>
         <p>Adds a command-line client for scripts and agents, signed updates from inside the window, and a redesigned interface.</p>
