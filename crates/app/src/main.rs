@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use gpui::{AppContext, Application, Bounds, WindowBounds, WindowOptions, px, size};
 use kori_app::assets::Assets;
 use kori_app::feed::Feed;
+use kori_app::icon_cache;
 use kori_app::offline::NoNetwork;
 use kori_app::shell::{Shell, key_bindings};
 use kori_app::startup::{
@@ -48,6 +49,25 @@ fn main() -> ExitCode {
         );
         default_hook(info);
     }));
+
+    // An index an earlier tarball install left in the user's icon theme can
+    // hide the packaged icon; see `kori_app::icon_cache`. It is a file read of
+    // a few hundred bytes, done before the window exists so the desktop picks
+    // up the repair at the next login.
+    for theme in icon_cache::user_themes_from_env() {
+        match icon_cache::repair(&theme, APP_ID) {
+            Ok(Some(removed)) => eprintln!(
+                "{PRODUCT_NAME}: removed {}, which listed an icon that no longer exists; \
+                 the icon appears at the next login",
+                removed.display()
+            ),
+            Ok(None) => {}
+            Err(error) => eprintln!(
+                "{PRODUCT_NAME}: could not check the icon index in {}: {error}",
+                theme.display()
+            ),
+        }
+    }
 
     // The worker subscribes to the daemon's stream at its own cadence and
     // wakes the window when a push lands, so the interface never repaints on a

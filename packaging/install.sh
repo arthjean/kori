@@ -127,9 +127,12 @@ link "$version" "$lib/current"
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q "$prefix/share/applications" || true
 fi
-if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-    gtk-update-icon-cache -qtf "$prefix/share/icons/hicolor" || true
-fi
+# No icon cache is written under the prefix. GTK and GNOME Shell read a theme
+# directory directly when it has none, and a cache there outlives the files it
+# indexes: once this install was removed, the cache still listed `kori`, so the
+# lookup returned a path that no longer existed and the packaged icon in
+# /usr/share was never reached. The desktop showed no icon at all. Measured on
+# 2026-12-06 after replacing a tarball install with the .rpm.
 
 rules=$lib/$version/lib/udev/rules.d/70-kori.rules
 
