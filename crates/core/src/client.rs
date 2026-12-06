@@ -40,8 +40,14 @@ impl ClientError {
     /// One sentence a control surface can display verbatim.
     pub fn operator_message(&self) -> String {
         match self {
-            Self::Unreachable { .. } => {
-                "The background service is not running. Start korid to enable controls.".to_string()
+            // Said without a command to run. A package starts the service and
+            // systemd restarts it, and the window reconnects by itself, so the
+            // one thing an operator needs to know is that it is coming back.
+            Self::Unreachable { .. } => "The background service is not answering. The controls \
+                                         come back as soon as it does."
+                .to_string(),
+            Self::Refused(IpcError::PeerRejected { reason }) => {
+                format!("The background service turned this session away: {reason}.")
             }
             other => other.to_string(),
         }
@@ -606,7 +612,11 @@ mod tests {
             source: std::io::Error::from(std::io::ErrorKind::NotFound),
         };
         let message = error.operator_message();
-        assert!(message.contains("korid"), "{message}");
+        assert!(message.contains("background service"), "{message}");
         assert!(!message.contains("/run/user"), "{message}");
+        // An operator who installed a package has nothing to start by hand,
+        // and a command in the window is the kind that frightens one away.
+        assert!(!message.contains("korid"), "{message}");
+        assert!(!message.contains("systemctl"), "{message}");
     }
 }

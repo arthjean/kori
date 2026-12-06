@@ -21,8 +21,9 @@ mod paths;
 
 pub use frame::{FrameError, MAX_FRAME_BYTES, read_frame, write_frame};
 pub use paths::{
-    RUNTIME_DIR_ENV, SOCKET_FILE_NAME, SOCKET_PATH_ENV, runtime_dir, runtime_dir_from_env,
-    socket_path_from_env,
+    RUNTIME_DIR_ENV, RuntimeDir, SOCKET_FILE_NAME, SOCKET_PATH_ENV, SYSTEM_RUNTIME_DIR,
+    SYSTEMD_RUNTIME_DIR_ENV, Scope, daemon_socket_path_from_env, runtime_dir, runtime_dir_from_env,
+    socket_path, socket_path_from_env, system_socket_path,
 };
 
 use crate::DeviceId;
