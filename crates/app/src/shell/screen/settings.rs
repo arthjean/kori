@@ -202,6 +202,12 @@ impl Shell {
     /// On this screen it is one more recorded fact, not a signal to act on; the
     /// screen that asks for action is the one that colors it.
     fn device_settings(&self) -> Vec<(SharedString, SharedString)> {
+        if !self.link.devices_known() {
+            return vec![(
+                "Devices".into(),
+                "Unknown until the background service answers.".into(),
+            )];
+        }
         let rows = self.link.device_rows();
         if rows.is_empty() {
             return vec![(

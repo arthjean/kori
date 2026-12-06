@@ -447,7 +447,7 @@ impl Shell {
     /// The dropped sentence about the allowlist is not a loss of meaning: it
     /// described a property of the process, not a state of the hardware. That
     /// policy is stated where it is enforced, in `ALLOWLIST`.
-    fn device_strip(&self) -> Option<Div> {
+    pub(crate) fn device_strip(&self) -> Option<Div> {
         let strip = div()
             .flex()
             .flex_col()
@@ -455,6 +455,11 @@ impl Shell {
             .min_w_0()
             .px(TEXT_INSET)
             .gap(space::XS);
+        // Without a daemon the banner already says why nothing is known, and
+        // the strip has no observation of its own to add.
+        if !self.link.devices_known() {
+            return None;
+        }
         let rows = self.link.device_rows();
 
         // Nothing supported at all is itself the exception, and the one case

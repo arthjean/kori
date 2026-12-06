@@ -165,6 +165,15 @@ impl LinkState {
     }
 
     /// Rows for the device list, one per allowlisted device.
+    /// Whether the daemon has said which devices exist.
+    ///
+    /// An empty [`Self::device_rows`] means "none supported" only when this
+    /// holds. Without a daemon the list is empty because nobody has looked, and
+    /// saying "no device detected" then states an absence nothing observed.
+    pub fn devices_known(&self) -> bool {
+        matches!(self, Self::Connected { .. })
+    }
+
     pub fn device_rows(&self) -> Vec<DeviceSummary> {
         let Self::Connected {
             status,

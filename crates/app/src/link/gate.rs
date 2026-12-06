@@ -271,14 +271,20 @@ mod tests {
     #[test]
     fn without_a_daemon_every_control_is_disabled_with_one_actionable_message() {
         let link = LinkState::Unavailable {
-            message: "The background service is not running. Start korid to enable controls."
-                .into(),
+            message: kori_core::client::ClientError::Unreachable {
+                path: "/run/kori/kori.sock".into(),
+                source: std::io::Error::from(std::io::ErrorKind::NotFound),
+            }
+            .operator_message(),
         };
 
         let state = link.control_state(KRAKEN_BASE, CapabilityId::PumpDuty);
         assert!(state.is_disabled());
         assert!(state.message().unwrap().contains("background service"));
-        assert!(link.banner().unwrap().contains("korid"));
+        assert!(link.banner().unwrap().contains("background service"));
+        // Without a daemon nothing is known about the devices, so nothing is
+        // claimed about them either.
+        assert!(!link.devices_known());
         assert!(link.device_rows().is_empty());
         assert!(link.profiles().is_empty());
         assert!(link.telemetry().is_none());

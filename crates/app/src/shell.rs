@@ -1321,6 +1321,38 @@ mod tests {
         }
     }
 
+    /// Without a daemon nothing has looked for a device, so no screen says
+    /// none was found.
+    ///
+    /// Found on a fresh package install, where the service had never started:
+    /// Monitoring read "No supported NZXT device detected." beside a Kraken the
+    /// kernel had bound, because an unreachable daemon left the device list
+    /// empty and the screens read an empty list as an observed absence.
+    #[gpui::test]
+    fn no_screen_claims_an_absent_device_without_a_daemon(cx: &mut gpui::TestAppContext) {
+        let (shell, cx) = shell(cx);
+        draw(&shell, cx);
+        cx.run_until_parked();
+        shell.read_with(cx, |shell, _| {
+            assert!(shell.device_strip().is_none());
+            let facts = shell.settings_facts();
+            let devices = facts
+                .iter()
+                .find(|(label, _)| label.as_ref() == "Devices")
+                .map(|(_, value)| value.to_string());
+            assert_eq!(
+                devices.as_deref(),
+                Some("Unknown until the background service answers.")
+            );
+            assert!(
+                facts
+                    .iter()
+                    .all(|(_, value)| !value.contains("No supported NZXT device")),
+                "{facts:?}"
+            );
+        });
+    }
+
     /// Every navigation shortcut reaches its screen when typed as the Linux
     /// platform names the keys.
     ///
