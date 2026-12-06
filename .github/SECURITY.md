@@ -41,8 +41,9 @@ interesting failures are not the usual web ones. In rough order of severity:
 - Any network socket opened during normal operation. There should be none.
 - A package script (`packaging/scripts/`) doing something as root beyond
   creating the `kori` group and the `korid` user, applying the udev rule,
-  copying an earlier `~/.config/kori/config.toml` to `/var/lib/kori` (read as
-  its owner, never through a link), stopping
+  copying an earlier `~/.config/kori/config.toml` to `/var/lib/kori` (only
+  when exactly one account holds one, read as its owner, never through a link,
+  and bounded in size and time), stopping
   an earlier per-user `korid`, enabling and starting `korid.service`, and
   refreshing caches.
 - The machine's service admitting a peer that is neither root, its own user,

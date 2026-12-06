@@ -62,20 +62,33 @@ fi
 
 # Carry an earlier per-user configuration over to the service, once. Up to
 # 0.2.0 the daemon ran in the operator's session and kept its profiles in
-# ~/.config/kori, a directory the service cannot read. The most recently
-# changed one is taken, the original is left where it is, and the daemon
-# validates the copy when it loads it exactly as it validates any file: one it
-# cannot trust is set aside and reported, never applied.
+# ~/.config/kori, a directory the service cannot read. The original is left
+# where it is, and the daemon validates the copy when it loads it exactly as it
+# validates any file: one it cannot trust is set aside and reported, never
+# applied.
 #
-# The path is the user's to control, and this script is root. A link there
-# could point at any file on the machine, which root would copy where the
-# service reads it and whose first line a parse error would then quote to every
-# client. So a link is refused, and the bytes are read as the home's owner
-# through runuser: what reaches the service is only what that user could read.
+# The path is the user's to control, and this script is root, so three things
+# are refused:
+# - A choice between users. Each user sets their own file's modification
+#   time, so "the most recent" would be whichever one another account says it
+#   is. With more than one candidate nothing is carried, and the service starts
+#   on its safe defaults until someone at the machine sets it up.
+# - A link. It could point at any file on the machine, which root would copy
+#   where the service reads it and whose first line a parse error would then
+#   quote to every client. The bytes are also read as the home's owner through
+#   runuser, so a link swapped in after the check reaches only what that user
+#   could read anyway.
+# - An unbounded read. A file swapped for a pipe would hang the install, and a
+#   link to /dev/zero would fill the disk as root. The read stops after
+#   $limit bytes and $seconds seconds, and anything that reaches the limit is
+#   dropped.
 if [ "$first" = yes ]; then
     install -d -o korid -g kori -m 0700 /var/lib/kori
-    newest=
+    limit=1048576
+    seconds=10
+    found=
     owner=
+    candidates=0
     if command -v runuser >/dev/null 2>&1; then
         accounts=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $1 ":" $6 }')
         for account in $accounts; do
@@ -83,21 +96,23 @@ if [ "$first" = yes ]; then
             candidate=${account#*:}/.config/kori/config.toml
             [ -f "$candidate" ] && [ ! -L "$candidate" ] || continue
             [ "$(stat -c %U -- "$candidate")" = "$user" ] || continue
-            if [ -z "$newest" ] || [ "$candidate" -nt "$newest" ]; then
-                newest=$candidate
-                owner=$user
-            fi
+            candidates=$((candidates + 1))
+            found=$candidate
+            owner=$user
         done
     fi
-    if [ -n "$newest" ] &&
-        runuser -u "$owner" -- cat -- "$newest" >/var/lib/kori/config.toml.carried; then
-        chown korid:kori /var/lib/kori/config.toml.carried
-        chmod 0600 /var/lib/kori/config.toml.carried
-        mv -f /var/lib/kori/config.toml.carried /var/lib/kori/config.toml
-        echo "kori: carried the configuration in $newest over to the service"
-    else
-        rm -f /var/lib/kori/config.toml.carried
+    carried=/var/lib/kori/config.toml.carried
+    if [ "$candidates" -gt 1 ]; then
+        echo "kori: $candidates accounts hold a configuration from an earlier version; none was carried over"
+    elif [ "$candidates" = 1 ] &&
+        runuser -u "$owner" -- timeout "$seconds" head -c $((limit + 1)) -- "$found" >"$carried" &&
+        [ "$(wc -c <"$carried")" -le "$limit" ]; then
+        chown korid:kori "$carried"
+        chmod 0600 "$carried"
+        mv -f "$carried" /var/lib/kori/config.toml
+        echo "kori: carried the configuration in $found over to the service"
     fi
+    rm -f "$carried"
 fi
 
 # Stop any daemon an earlier version ran in a user's session. Two daemons would

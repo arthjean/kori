@@ -45,7 +45,7 @@ Arch and everything else: unpack `kori-<version>-x86_64-linux.tar.gz` and run `.
 
 ### 2. Open Kori
 
-A package leaves nothing to type. It creates the `korid` account and the `kori` group, installs the udev rule that hands the two devices to that group, and enables and starts `korid.service`, the background service that drives them. The service runs as `korid`, never as root, from boot, and answers whoever is sitting at the machine. A configuration kept by an earlier per-user daemon in `~/.config/kori` is carried over the first time. Launch Kori from your application menu, or run `kori`.
+A package leaves nothing to type. It creates the `korid` account and the `kori` group, installs the udev rule that hands the two devices to that group, and enables and starts `korid.service`, the background service that drives them. The service runs as `korid`, never as root, from boot, and answers whoever is sitting at the machine. A configuration kept by an earlier per-user daemon in `~/.config/kori` is carried over the first time, when only one account on the machine holds one. Launch Kori from your application menu, or run `kori`.
 
 A tarball install runs the daemon in your own session instead, and its installer prints the three commands that set that up. The daemon declines to start beside a package's service, so a machine never has two.
 

@@ -21,8 +21,10 @@ deprecated field is still waiting on: [`docs/schema-history.md`](./docs/schema-h
   session: installing or upgrading leaves it enabled and running as the
   unprivileged `korid` user, with nothing to type. Joining the `kori` group and
   `systemctl --user enable korid.service` are no longer steps; an upgrade stops
-  and disables the per-user service an earlier version ran, and carries the
-  most recent `~/.config/kori/config.toml` over to `/var/lib/kori` once.
+  and disables the per-user service an earlier version ran, and carries
+  `~/.config/kori/config.toml` over to `/var/lib/kori` once. When more than one
+  account holds such a file, none is carried and the service starts on its
+  safe defaults.
 - A tarball or source install still runs the daemon in your session. Its
   daemon now declines to start while a package's service answers.
 
