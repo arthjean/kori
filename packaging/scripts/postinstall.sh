@@ -90,7 +90,16 @@ if [ "$first" = yes ]; then
     owner=
     candidates=0
     if command -v runuser >/dev/null 2>&1; then
-        accounts=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $1 ":" $6 }')
+        # Plain shell rather than awk: a minimal openSUSE image has no awk, and
+        # a failed assignment stops this script under `set -e`, leaving the
+        # service neither enabled nor started. Every branch of the loop body
+        # ends true, so the loop's own status never stops it either.
+        accounts=$(getent passwd | while IFS=: read -r name _ uid _ _ home _; do
+            case $uid in '' | *[!0-9]*) continue ;; esac
+            if [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ]; then
+                printf '%s:%s\n' "$name" "$home"
+            fi
+        done)
         for account in $accounts; do
             user=${account%%:*}
             candidate=${account#*:}/.config/kori/config.toml
@@ -118,7 +127,11 @@ fi
 # Stop any daemon an earlier version ran in a user's session. Two daemons would
 # open the same devices, and the session one would hold them first.
 if command -v loginctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
-    for user in $(loginctl list-users --no-legend 2>/dev/null | awk '{ print $2 }'); do
+    # The second column is the user name. Read in shell, without awk, for the
+    # reason given above: here a missing awk would fail silently and leave the
+    # session daemon running beside the service.
+    loginctl list-users --no-legend 2>/dev/null | while read -r _ user _; do
+        [ -n "$user" ] || continue
         systemctl --user --machine="$user@" disable --now korid.service \
             >/dev/null 2>&1 || true
     done
