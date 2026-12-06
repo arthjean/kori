@@ -5,7 +5,7 @@
 
 NZXT CAM has no Linux build. Kori is what runs instead.
 
-Kori monitors and controls the NZXT hardware plugged into your Linux desktop: CPU, GPU, memory and Kraken readings, pump and fan duty over the onboard liquid-temperature curve, per-channel RGB, and the Kraken LCD. Native Rust and GPUI, so there is no browser engine and no web UI: 194 ms cold start and 64.0 MiB of anonymous resident memory at idle, on Fedora 45.
+Kori monitors and controls the NZXT hardware plugged into your Linux desktop: CPU, GPU, memory and Kraken readings, pump and fan duty over the onboard liquid-temperature curve, per-channel RGB, and the Kraken LCD. Native Rust and GPUI, so there is no browser engine and no web UI: 231 ms cold start and 64.4 MiB of anonymous resident memory at idle, on Fedora 45.
 
 A control is driven only where the capability was validated on real hardware at a named firmware revision, and the interface shows you which. Everything else is read, never written.
 

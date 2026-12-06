@@ -297,87 +297,84 @@ sysfs tree).
 | `korictl` on disk | ≤ 3 MiB |
 | `korictl telemetry`, 95th percentile of 100 runs | ≤ 50 ms |
 
-Latest output, recorded on 2026-12-05 on Fedora 45 against the 0.2.0 release
+Latest output, recorded on 2026-12-06 on Fedora 45 against the 0.2.1 release
 binaries, on the owned hardware: `1e71:300e` (USB release `0200`) and
-`1e71:2021` (USB release `0105`), whose panel and lighting write gates the
-daemon opened, so both answered the validated firmware `2.0.0` and `1.5.0`. The
-panel was streaming and no other client was connected, so the daemon's wakeup
-budget is skipped, as the script states; it was last measured at 4.00 per
-second on an empty sysfs tree. The load average was 0.29 when the run started.
+`1e71:2021` (USB release `0105`), whose panel and lighting firmware the daemon
+read as `2.0.0` and `1.5.0`, the validated revisions, so both write gates were
+open, with 6 and 2 writable attributes. The machine's `korid.service` was
+stopped for the run and started again after it. No panel stream and no other
+client was active, so the daemon's wakeup budget was measured on the hardware
+this time, at 4.00 per second. The load average was 1.94 when the run started,
+right after the release build and the test suite.
 
-`kori` CPU at rest is over its budget: 1.60% of one core, after 1.57% on the
-run before it. The window redraws about 1.2 times a second at rest, but GPUI
-0.2.2 asks the compositor for a new frame callback and commits the surface on
-every callback, dirty or not (`src/window.rs`, `on_request_frame`;
-`src/platform/linux/wayland/window.rs`, `frame` and `completed_frame`), and
-GNOME's compositor answers an empty commit at once: `WAYLAND_DEBUG` counted
-about 835 commits a second against 36 buffers attached in 30 seconds. The same
-measurement of the window as it was on 2026-11-18, when it read 1.43%, now
-reads 1.60% and 1.62% beside this release's 1.55% and 1.58%, so the rise came
-with the system, not with the code. 0.2.2 is the latest published GPUI; the
-fix is to stop re-arming the callback while nothing is invalidated.
+`kori` CPU at rest passed at 1.47% of one core, 0.03 points under its 1.5%
+budget, after 1.60% for 0.2.0. Nothing in this release changed the window's
+frame loop: GPUI 0.2.2 still asks the compositor for a frame callback and
+commits the surface on every callback, dirty or not (`src/window.rs`,
+`on_request_frame`), and GNOME's compositor answers an empty commit at once, so
+this budget passes or fails within the noise of the host session until that
+loop stops re-arming while nothing is invalidated.
 
 ```json
 {
   "command": "scripts/budgets.sh",
-  "measured_at": "2026-12-05T16:47:11Z",
-  "kernel": "7.3.6-300.fc45.x86_64",
+  "measured_at": "2026-12-06T22:01:23Z",
+  "kernel": "7.3.7-300.fc45.x86_64",
   "window_s": 60,
   "conditions": {
     "korid_exe": "~/.cargo-target/kori/release/korid",
     "other_clients": 0,
-    "panel_streaming": true
+    "panel_streaming": false
   },
   "measurements": [
     {
       "name": "korid_rss_anon",
-      "value": 22.7,
+      "value": 22.1,
       "unit": "MiB",
       "budget": 32,
       "pass": true
     },
     {
       "name": "korid_cpu",
-      "value": 0.05,
+      "value": 0.03,
       "unit": "percent_of_one_core",
       "budget": null,
       "pass": null
     },
     {
       "name": "korid_wakeups",
-      "value": 16.58,
+      "value": 4.00,
       "unit": "per_second",
       "budget": 6,
-      "pass": null,
-      "skipped": "a panel stream was active; the budget applies with none"
+      "pass": true
     },
     {
       "name": "kori_cold_start_median",
-      "value": 193.5,
+      "value": 231.4,
       "unit": "ms",
       "budget": 700,
       "pass": true
     },
     {
       "name": "kori_rss_anon",
-      "value": 64.0,
+      "value": 64.4,
       "unit": "MiB",
       "budget": 110,
       "pass": true
     },
     {
       "name": "kori_vm_rss",
-      "value": 253.5,
+      "value": 253.2,
       "unit": "MiB",
       "budget": 320,
       "pass": true
     },
     {
       "name": "kori_cpu",
-      "value": 1.60,
+      "value": 1.47,
       "unit": "percent_of_one_core",
       "budget": 1.5,
-      "pass": false
+      "pass": true
     },
     {
       "name": "korictl_size",
@@ -388,17 +385,17 @@ fix is to stop re-arming the callback while nothing is invalidated.
     },
     {
       "name": "korictl_telemetry_p95",
-      "value": 1.4,
+      "value": 1.9,
       "unit": "ms",
       "budget": 50,
       "pass": true
     }
   ],
-  "pass": false
+  "pass": true
 }
 ```
 
-**`kori_cpu` sits close to its budget.** This run measured 1.43% of one core on
+**`kori_cpu` sits close to its budget.** This run measured 1.47% of one core on
 the host GNOME session. Earlier 60-second samples of the window at rest on
 Monitoring gave 1.23%, 1.30%, 1.58%, 1.35%, 1.48% and 1.43%, so a run can fail
 on it. The budget the script enforces is 1.5%; the 1.0% target on Monitoring in
