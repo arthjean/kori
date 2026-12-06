@@ -141,11 +141,12 @@ Log out and back in, because group membership is read when the session starts.
 Then restart the daemon: capabilities are resolved when it opens the device, so
 a daemon that started before the rule keeps reporting read only.
 
-The two `hidraw` nodes and the Kraken's `usbfs` node are handed to the logged-in
-user through `uaccess`, which is a session ACL and needs no group. The `hwmon`
-attributes cannot use it, because `uaccess` places its ACL on a device node
-under `/dev` and a `hwmon` device has none; `sysfs` carries no POSIX ACLs
-either, so the group is what the write permission hangs on. Only the four PWM
+The two `hidraw` nodes, the Kraken's `usbfs` node and the `hwmon` attributes all
+go to the `kori` group, so the group is what every write permission hangs on.
+The nodes once also carried `uaccess`, a session ACL for whoever sat at the
+machine; it is gone because it let any of their processes write past the
+daemon, and because a node carrying that ACL ignores the group's mode bits
+(`packaging/udev/70-kori.rules` says how). Only the four PWM
 attributes and the eighty curve points change ownership. Every reading attribute
 is world-readable already and is left untouched.
 
@@ -156,10 +157,14 @@ so explicitly instead of failing silently. The daemon refuses to start as root.
 
 ```bash
 install -Dm0755 target/release/korid ~/.local/bin/korid
-install -Dm0644 packaging/systemd/korid.service ~/.config/systemd/user/korid.service
+install -Dm0644 packaging/systemd/korid-session.service ~/.config/systemd/user/korid.service
 systemctl --user daemon-reload
 systemctl --user enable --now korid.service
 ```
+
+This is the session unit. A package installs `packaging/systemd/korid.service`
+instead, the machine's service; while that one answers, a daemon run from here
+declines to start, so stop it first with `sudo systemctl stop korid`.
 
 `systemctl --user status korid` reports the socket it bound and how many
 attributes it found writable on each device. Reinstall the binary and run
@@ -167,10 +172,7 @@ attributes it found writable on each device. Reinstall the binary and run
 resolved when the daemon opens the devices.
 
 The unit is wanted by `graphical-session.target`, not `default.target`, so it
-starts with your session rather than with the machine. `uaccess` grants the
-hidraw nodes through a session ACL, and a daemon started before that ACL exists
-reports the panel and the RGB controller as permission denied until it is
-restarted. If you enabled an earlier version of the unit, run
+starts with your session rather than with the machine. If you enabled an earlier version of the unit, run
 `systemctl --user disable korid.service` once before enabling it again, so the
 stale `default.target` link goes away.
 

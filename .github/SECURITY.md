@@ -40,7 +40,14 @@ interesting failures are not the usual web ones. In rough order of severity:
   `crates/hardware-linux/src/control.rs` writes.
 - Any network socket opened during normal operation. There should be none.
 - A package script (`packaging/scripts/`) doing something as root beyond
-  creating the `kori` group and refreshing caches.
+  creating the `kori` group and the `korid` user, applying the udev rule,
+  copying an earlier `~/.config/kori/config.toml` to `/var/lib/kori` (read as
+  its owner, never through a link), stopping
+  an earlier per-user `korid`, enabling and starting `korid.service`, and
+  refreshing caches.
+- The machine's service admitting a peer that is neither root, its own user,
+  nor a user logind reports active at the machine, or letting such a peer
+  write (`crates/daemon/src/access.rs`).
 
 ## What is not a vulnerability
 

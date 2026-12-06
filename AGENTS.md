@@ -44,6 +44,14 @@ cooling, so the hardware rules below outrank convenience.
 - Never make any binary require root. `korid` refuses to start as
   root (`crates/daemon/src/main.rs`). Missing permission degrades to read-only
   with a stated reason; it never escalates.
+- A package runs `korid` as the machine's service (`packaging/systemd/korid.service`),
+  as the unprivileged `korid` user whose group `kori` the udev rule hands the
+  devices to, and its install script leaves it enabled and running: an
+  operator who installs by clicking never sees a printed step. Who may connect
+  is decided in `crates/daemon/src/access.rs` alone, from `SO_PEERCRED` and
+  logind, and asked again on every write. A tarball or source install runs it
+  in the user's session instead (`korid-session.service`), and a session
+  daemon declines to start while the service answers.
 - Keep the safety floors enforced before the write, not at the UI: `MIN_PUMP_DUTY`
   and the rest of `crates/core/src/profile.rs`. The daemon revalidates every
   client value; the client is not a trusted input.
@@ -85,7 +93,9 @@ cargo test --workspace
   exempt through `clippy.toml` plus the crate-root line
   `#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]`.
   Carry that line into any new crate root; do not add per-call allows.
-- Stop `korid` before `cargo test --workspace`. The fixtures mirror the
+- Stop `korid` before `cargo test --workspace` (`sudo systemctl stop korid`
+  for a package's service, `systemctl --user stop korid` for a session one).
+  The fixtures mirror the
   machine down to the `hidraw` numbers, and `usb::hidraw_node` maps a fixture
   node onto the real `/dev` path, so a running daemon is correctly detected as a
   competing writer and the ownership assertions in `crates/daemon/tests/ipc.rs`
@@ -211,6 +221,11 @@ the glass rather than asserted to. Neither extracts pixels from the other.
   `crates/hardware-linux/Cargo.toml`). `deny.toml` holds the same rule in the
   form a machine re-runs: it allows the licences that graph actually carries and
   nothing kept in reserve, so a new one stops the build and gets read.
+- `.github/workflows/release.yml`'s `boot` job installs each built package on
+  a distribution booted with systemd through `scripts/package-boot-test.sh`,
+  which runs locally too and needs only podman. Its smoke jobs run without an
+  init and cannot tell a service that starts from one nothing starts; 0.2.0
+  shipped a daemon no step enabled for exactly that reason.
 - A release is one tag. `.github/workflows/release.yml` builds it on
   `ubuntu-22.04` for the glibc floor, `packaging/stage.sh` lays out what ships
   and asserts the version in `Cargo.toml`, the AppStream component and the tag

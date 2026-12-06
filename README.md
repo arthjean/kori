@@ -43,23 +43,13 @@ sudo dnf install ./kori-<version>-1.x86_64.rpm   # Fedora, RHEL, openSUSE, Magei
 
 Arch and everything else: unpack `kori-<version>-x86_64-linux.tar.gz` and run `./install.sh`, which needs no root and installs under `~/.local`, each version in its own directory under `~/.local/lib/kori/` so `kori-update` can later switch to a new one in a single step. The AUR recipe is written and lives in [`packaging/aur/`](./packaging/aur/), but the package is not published yet, and naming one you cannot install would be worse than offering one route less.
 
-### 2. Join the hardware group
+### 2. Open Kori
 
-The packages create the `kori` group and install the udev rule; the tarball's installer prints the commands that do both, to run first. Joining the group stays your decision, because a package cannot make it for you.
+A package leaves nothing to type. It creates the `korid` account and the `kori` group, installs the udev rule that hands the two devices to that group, and enables and starts `korid.service`, the background service that drives them. The service runs as `korid`, never as root, from boot, and answers whoever is sitting at the machine. A configuration kept by an earlier per-user daemon in `~/.config/kori` is carried over the first time. Launch Kori from your application menu, or run `kori`.
 
-```bash
-sudo usermod --append --groups kori "$USER"
-```
+A tarball install runs the daemon in your own session instead, and its installer prints the three commands that set that up. The daemon declines to start beside a package's service, so a machine never has two.
 
-Log out and back in. Group membership is read when the session starts, so a session that predates this line still sees the hardware as read-only.
-
-### 3. Start the daemon
-
-```bash
-systemctl --user enable --now korid.service
-```
-
-`systemctl --user status korid` reports the socket it bound and how many attributes it found writable on each device. Then launch Kori from your application menu, or run `kori`. Scripts and agents drive the same daemon with `korictl`, which prints JSON (`korictl status`, `korictl set cooling '{"mode":"onboard"}'`); `korictl describe` lists every command and [docs/agent-guide.md](docs/agent-guide.md) says how an agent should use them.
+Scripts and agents drive the same daemon with `korictl`, which prints JSON (`korictl status`, `korictl set cooling '{"mode":"onboard"}'`); `korictl describe` lists every command and [docs/agent-guide.md](docs/agent-guide.md) says how an agent should use them. `systemctl status korid` reports the socket the service bound and how many attributes it found writable on each device.
 
 [Building and running from source →](./docs/from-source.md)
 

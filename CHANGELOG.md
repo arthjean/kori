@@ -13,6 +13,41 @@ disagree, because each file is valid on its own while the set is wrong.
 Protocol and schema versions have their own record, with the condition each
 deprecated field is still waiting on: [`docs/schema-history.md`](./docs/schema-history.md).
 
+## Unreleased
+
+### Upgrading
+
+- The packages now run `korid` as the machine's service rather than in your
+  session: installing or upgrading leaves it enabled and running as the
+  unprivileged `korid` user, with nothing to type. Joining the `kori` group and
+  `systemctl --user enable korid.service` are no longer steps; an upgrade stops
+  and disables the per-user service an earlier version ran, and carries the
+  most recent `~/.config/kori/config.toml` over to `/var/lib/kori` once.
+- A tarball or source install still runs the daemon in your session. Its
+  daemon now declines to start while a package's service answers.
+
+### Fixed
+
+- A package installed from the download page left the window reporting "The
+  background service is not running" forever, because no step enabled the
+  service and the package's own instructions only printed in a terminal the
+  operator never saw.
+- Without a daemon, Monitoring and Settings said "No supported NZXT device
+  detected." beside a Kraken the kernel had bound. They now say nothing is
+  known until the service answers.
+- A tarball install no longer writes an icon cache under its prefix. Once the
+  install was gone, that cache still named `kori` and hid the packaged icon,
+  so the desktop showed none. The window now removes such a cache when it
+  starts, only when the cache lists a `kori` icon file that no longer exists,
+  and the icon returns at the next login with nothing to type.
+
+### Changed
+
+- The service admits root, its own user and any user with an active session at
+  the machine, as logind reports it, and asks again on every write: a user who
+  switched away keeps reading but cannot write.
+- The window's message for an unreachable service names no command to run.
+
 ## 0.2.0 - 2026-12-05
 
 ### Upgrading

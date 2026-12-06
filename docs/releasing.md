@@ -67,6 +67,17 @@ renderer opens with `dlopen` are actually in the loader cache, that `korid`
 runs, and that `korictl version` answers with no daemon present. The deb job
 also removes the package and checks the group survives.
 
+None of those containers runs an init, so none can tell a service that starts
+from one that nothing ever starts: 0.2.0 passed all of them and installed a
+daemon no step enabled. The `boot` job closes that gap. On `fedora:41`,
+`debian:12` and `ubuntu:22.04` booted with systemd under podman, it installs
+the package the way a download button does and checks, through
+`scripts/package-boot-test.sh`, that `korid.service` is enabled, runs as
+`korid` and answers root on `/run/kori/kori.sock`, that a user with no session
+at the machine is answered `peer_rejected`, that an earlier per-user
+configuration was carried over and loaded, and that removal leaves no daemon
+behind. The script runs locally with the same two arguments.
+
 That last one is not decoration: `ldd` catches exactly the failure that made
 this build run on `ubuntu-22.04`. A binary linked on a newer host installs
 cleanly and then reports `version 'GLIBC_2.39' not found` at the first launch,

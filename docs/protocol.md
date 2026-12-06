@@ -11,14 +11,21 @@ Every `json` block below is a sequence of real frames, one per line, and
 
 ## Transport
 
-- **A Unix socket, nothing else.** The daemon listens on
-  `$KORI_SOCKET`, or `kori/kori.sock` under `$KORI_RUNTIME_DIR`, or under
-  `$XDG_RUNTIME_DIR` (normally `/run/user/UID/kori/kori.sock`). It opens no
-  network socket of any kind.
-- **Same user only.** The socket is mode `0600`, and the daemon reads the
-  peer's credentials from the kernel (`SO_PEERCRED`) on every connection. A
-  peer whose user ID is not the daemon's is answered `peer_rejected` and
-  closed.
+- **A Unix socket, nothing else.** The machine's service, which every package
+  installs, listens on `/run/kori/kori.sock`. A daemon run in one user's
+  session listens under `$XDG_RUNTIME_DIR` (normally
+  `/run/user/UID/kori/kori.sock`). `$KORI_SOCKET`, or `kori.sock` under
+  `$KORI_RUNTIME_DIR`, overrides both. A client connects to the service's
+  socket when it exists, and to its own session's otherwise. The daemon opens
+  no network socket of any kind.
+- **The user at the machine.** The daemon reads the peer's credentials from the
+  kernel (`SO_PEERCRED`) on every connection. The service's socket is mode
+  `0666` and it admits root, its own user, and any user logind reports
+  `active`: one of their sessions is in the foreground on a local seat. A
+  session daemon's socket is mode `0600` and admits its own user alone. Any
+  other peer is answered `peer_rejected` and closed. The service asks again on
+  every write, so a connection whose user switched away keeps reading and is
+  answered `peer_rejected` for each write until they switch back.
 - **Newline-delimited JSON.** One JSON object per frame, one frame per line,
   UTF-8. A frame is at most **262,144 bytes (256 KiB)** including its newline,
   in both directions.

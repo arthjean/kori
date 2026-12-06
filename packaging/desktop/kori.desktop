@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The desktop entry for the client. The daemon has no entry of its own: it is a
-# background service with no window, and packaging/systemd/korid.service is how
-# a session starts it.
+# background service with no window: packaging/systemd/korid.service when a
+# package installed it, packaging/systemd/korid-session.service otherwise.
 #
 # `StartupWMClass` has to stay equal to the `app_id` the window declares in
 # crates/app/src/theme.rs. That string is what a Wayland compositor matches a

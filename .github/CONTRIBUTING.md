@@ -20,7 +20,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Stop the daemon before the last one (`systemctl --user stop korid`). The
+Stop the daemon before the last one (`sudo systemctl stop korid` for a
+package's service, `systemctl --user stop korid` for a session one). The
 fixtures mirror the machine down to the `hidraw` numbers, so a running `korid`
 is correctly detected as a competing writer and the ownership assertions fail.
 That is the conflict detector working.

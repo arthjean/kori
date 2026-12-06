@@ -55,8 +55,10 @@ paste here
 ## Daemon output
 
 ```bash
-systemctl --user status korid
-journalctl --user --unit korid --since "1 hour ago"
+systemctl status korid          # a .deb, .rpm or AUR install
+systemctl --user status korid   # a tarball or source install
+journalctl --unit korid --since "1 hour ago"          # a package install
+journalctl --user --unit korid --since "1 hour ago"   # a tarball or source install
 ```
 
 <details>
