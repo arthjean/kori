@@ -56,6 +56,10 @@ overrides:
       # Same: the Vulkan loader is dlopened by the renderer, and no window opens
       # without it.
       - libvulkan1
+      # setfacl, which the postinstall uses to clear the ACL an earlier rule
+      # left on the device nodes; without it the service stays refused them
+      # until the next boot.
+      - acl
     recommends:
       # An ICD has to come from somewhere. Mesa covers AMD and Intel; an NVIDIA
       # machine gets its own from the proprietary driver, which is why this is a
@@ -74,6 +78,9 @@ overrides:
       - libxkbcommon-x11.so.0()(64bit)
       - libfontconfig.so.1()(64bit)
       - libvulkan.so.1()(64bit)
+      # A package name, not a soname: setfacl is a command, which the
+      # postinstall runs. Fedora and openSUSE both call it `acl`.
+      - acl
     recommends:
       - mesa-vulkan-drivers
 
@@ -113,10 +120,15 @@ contents:
     file_info:
       mode: 0644
 
-  # The unit staged for a package install, whose ExecStart names /usr/bin/korid
-  # rather than the home directory the repository's copy points at.
-  - src: ./dist/root/usr/lib/systemd/user/korid.service
-    dst: /usr/lib/systemd/user/korid.service
+  # The machine's service, the preset that enables it on a distribution whose
+  # own presets disable everything, and the user and group it runs as. The
+  # postinstall applies all three, so an install ends with the service running.
+  - src: ./dist/root/usr/lib/systemd/system/korid.service
+    dst: /usr/lib/systemd/system/korid.service
+  - src: ./dist/root/usr/lib/systemd/system-preset/80-kori.preset
+    dst: /usr/lib/systemd/system-preset/80-kori.preset
+  - src: ./dist/root/usr/lib/sysusers.d/kori.conf
+    dst: /usr/lib/sysusers.d/kori.conf
 
   # /usr/lib rather than /etc: this rule is what the package ships, and
   # /etc/udev/rules.d stays free for the administrator to override it.
@@ -140,4 +152,5 @@ contents:
 
 scripts:
   postinstall: ./packaging/scripts/postinstall.sh
+  preremove: ./packaging/scripts/preremove.sh
   postremove: ./packaging/scripts/postremove.sh

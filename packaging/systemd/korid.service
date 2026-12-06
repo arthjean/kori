@@ -1,47 +1,80 @@
 # SPDX-FileCopyrightText: 2026 Arthur Jean
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# A per-user unit, never a system one. The daemon refuses to start as root, and
-# the hidraw nodes it needs are handed to the logged-in user by uaccess, which
-# is a session ACL that only exists inside that user's session.
+# The machine's service, which every package installs, enables and starts.
+#
+# A system unit because what it drives belongs to the machine: one pump, one
+# fan header, one panel. It restores the operator's cooling at boot, before
+# anyone logs in, and one instance serves every user at the machine instead of
+# one per session racing for the same devices. It still never runs as root: it
+# runs as `korid`, whose group `kori` the udev rule hands the two devices to.
+# Who may talk to it is decided per connection from the kernel's peer
+# credentials and logind (crates/daemon/src/access.rs).
+#
+# packaging/systemd/korid-session.service is the per-user unit a tarball or a
+# source install uses instead.
 
 [Unit]
 Description=Kori cooling daemon
 Documentation=https://github.com/arthjean/kori
 
-# The daemon probes each device once at startup and reports what it could not
-# reach for the rest of its life. That probe must happen after logind has placed
-# the uaccess ACL on the hidraw nodes, which it does when the graphical session
-# becomes active. Started earlier, under a lingering user manager the machine
-# brings up at boot, the daemon finds the nodes unreadable and the panel and the
-# RGB controller stay read-only until the next restart, with a permission error
-# the hardware does not actually have.
-After=graphical-session.target
-PartOf=graphical-session.target
-
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/korid
+ExecStart=/usr/bin/korid
+User=korid
+Group=kori
+
+# The daemon probes each device once, when it starts. At boot the Kraken can
+# still be in udev's queue, whose rule is what hands the hwmon attributes and
+# the device nodes to the `kori` group, and a probe that ran first would find
+# them root-owned and stay read-only. Settling needs root, so this one command
+# runs with full privileges ("+"); a timeout is not fatal ("-"), because a
+# daemon that starts late with what it can reach beats one that never starts.
+ExecStartPre=+-/usr/bin/udevadm settle --timeout=30
+
+# /run/kori for the socket and the locks, open to every local client so it can
+# reach the socket. /var/lib/kori for the configuration, the service's alone.
+RuntimeDirectory=kori
+RuntimeDirectoryMode=0755
+StateDirectory=kori
+StateDirectoryMode=0700
 
 # The daemon holds one lock per device. Restarting instantly on a failure makes
 # those locks flap, so a failed start waits before the next attempt.
 Restart=on-failure
 RestartSec=5s
 
-# The daemon degrades to read-only rather than escalating, so it never needs a
-# privilege it did not start with.
-NoNewPrivileges=yes
-
-# Normal operation opens zero network sockets: the only one it binds is the
-# AF_UNIX socket in $XDG_RUNTIME_DIR. This makes the kernel enforce that
-# invariant instead of leaving it to the code.
+# Normal operation opens zero network sockets: the only ones it uses are
+# AF_UNIX, its own socket and logind's bus. The kernel enforces that here.
 RestrictAddressFamilies=AF_UNIX
 
-# Do not add ProtectSystem, ProtectKernelTunables or ProtectClock here. The
-# first two remount /sys read-only, and every cooling write this daemon makes
-# goes to a hwmon attribute under /sys. Hardening that silently turns the
-# product read-only is worse than no hardening: the UI would report a
-# permission it does have.
+# The daemon writes hwmon attributes under /sys and talks to /dev/hidraw* and
+# /dev/bus/usb. ProtectSystem=strict leaves /sys, /dev and /proc writable
+# (systemd.exec(5)), so it costs nothing here. Three options are deliberately
+# absent: ProtectKernelTunables makes /sys read-only, which is every cooling
+# write; ProtectClock and PrivateDevices both restrict /dev to a list, which
+# would hide the hidraw and usbfs nodes; and PrivateNetwork remounts /sys for
+# the new namespace, which this unit has no need to bet the cooling path on.
+NoNewPrivileges=yes
+# Every file the daemon writes is given its mode explicitly, the socket's 0666
+# included; this only closes what a future file would otherwise default to.
+UMask=0077
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=multi-user.target

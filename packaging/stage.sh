@@ -87,32 +87,37 @@ install -Dm0644 packaging/desktop/kori.desktop "$root/usr/share/applications/kor
 install -Dm0644 packaging/icons/kori.svg "$root/usr/share/icons/hicolor/scalable/apps/kori.svg"
 install -Dm0644 "$metainfo" "$root/usr/share/metainfo/io.github.arthjean.kori.metainfo.xml"
 
-# The repository's unit starts the daemon from ~/.local/bin, which is where the
-# README's manual install puts it. A packaged unit has to name /usr/bin instead,
-# and systemd takes an absolute path there: a unit whose ExecStart points at a
-# path the package did not write is a service that fails at every start with no
-# indication why. The substitution is asserted rather than assumed, so renaming
-# the field in the source unit breaks the release instead of shipping a unit
-# that starts nothing.
-unit=$root/usr/lib/systemd/user/korid.service
-mkdir -p "$(dirname "$unit")"
-sed 's|^ExecStart=%h/\.local/bin/korid$|ExecStart=/usr/bin/korid|' \
-    packaging/systemd/korid.service >"$unit"
-chmod 0644 "$unit"
-if ! grep -q '^ExecStart=/usr/bin/korid$' "$unit"; then
-    echo "stage: packaging/systemd/korid.service no longer carries the ExecStart line this rewrites" >&2
+# The machine's service, its preset and the account it runs as. The unit names
+# /usr/bin/korid itself, because it only ever ships in a package; the check is
+# there so a unit edited to start something else breaks the release instead of
+# shipping a service that fails at every start.
+install -Dm0644 packaging/systemd/korid.service "$root/usr/lib/systemd/system/korid.service"
+if ! grep -q '^ExecStart=/usr/bin/korid$' "$root/usr/lib/systemd/system/korid.service"; then
+    echo "stage: packaging/systemd/korid.service no longer starts /usr/bin/korid" >&2
     exit 1
 fi
+install -Dm0644 packaging/systemd/80-kori.preset "$root/usr/lib/systemd/system-preset/80-kori.preset"
+install -Dm0644 packaging/sysusers/kori.conf "$root/usr/lib/sysusers.d/kori.conf"
 
 # The same payload, prefix-relative, for a distribution with no package here.
-# install.sh in it takes a PREFIX and rewrites the unit accordingly, so this copy
-# keeps the home-directory ExecStart the repository's unit has.
+# It runs the daemon in the operator's session rather than as the machine's
+# service, so it carries the per-user unit; install.sh takes a PREFIX and
+# rewrites that unit's home-directory ExecStart accordingly.
 name=kori-$version-x86_64-linux
 tree=$dist/tarball/$name
 for binary in $binaries; do
     install -Dm0755 "$target/$binary" "$tree/bin/$binary"
 done
-install -Dm0644 packaging/systemd/korid.service "$tree/lib/systemd/user/korid.service"
+install -Dm0644 packaging/systemd/korid-session.service "$tree/lib/systemd/user/korid.service"
+# What a distribution package built from this tarball installs instead: the
+# AUR's PKGBUILD takes the machine's service, its preset, its account and the
+# same two scripts the .deb and the .rpm run, so all three install alike.
+# install.sh leaves them in the version directory unused.
+install -Dm0644 packaging/systemd/korid.service "$tree/lib/systemd/system/korid.service"
+install -Dm0644 packaging/systemd/80-kori.preset "$tree/lib/systemd/system-preset/80-kori.preset"
+install -Dm0644 packaging/sysusers/kori.conf "$tree/lib/sysusers.d/kori.conf"
+install -Dm0755 packaging/scripts/postinstall.sh "$tree/lib/kori/postinstall"
+install -Dm0755 packaging/scripts/preremove.sh "$tree/lib/kori/preremove"
 install -Dm0644 packaging/udev/70-kori.rules "$tree/lib/udev/rules.d/70-kori.rules"
 install -Dm0644 packaging/desktop/kori.desktop "$tree/share/applications/kori.desktop"
 install -Dm0644 packaging/icons/kori.svg "$tree/share/icons/hicolor/scalable/apps/kori.svg"

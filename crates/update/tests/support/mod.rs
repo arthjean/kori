@@ -51,7 +51,7 @@ pub fn tarball_tree(tree: &Path, version: &str, updater: Option<&Path>) {
     }
     for (source, target) in [
         (
-            "packaging/systemd/korid.service",
+            "packaging/systemd/korid-session.service",
             "lib/systemd/user/korid.service",
         ),
         (

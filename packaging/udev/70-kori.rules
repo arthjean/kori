@@ -5,13 +5,29 @@
 # Base) and 1e71:2021 (RGB Controller), and to nothing else. Every rule below
 # names one of those two identifiers.
 
+# Each device node goes to the `kori` group, and to it alone. The machine's
+# service runs as `korid`, in that group; a session daemon from a tarball or a
+# source install runs as a user who joined it. Nothing else opens these nodes:
+# the window and korictl talk to the daemon, never to a device.
+#
+# No uaccess tag. It once handed the nodes to whoever sat at the machine as
+# well, which let any process of theirs write to the controller past the
+# daemon's checks. It also broke the group: logind's ACL on a node turns a later
+# chmod into a change of the ACL mask, so the group's own entry kept the `---`
+# of the node's original 0600 and `ls -l` showed an `rw` nobody had. Measured
+# on 2026-12-06: the service, in `kori`, was refused /dev/hidraw14 while
+# `ls -l` read crw-rw----+ root kori.
+#
+# The usbfs node keeps the world-readable mode the kernel gives it, so
+# `lsusb -v` still reads it.
+
 # Lighting: the RGB controller's hidraw node.
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1e71", ATTRS{idProduct}=="2021", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1e71", ATTRS{idProduct}=="2021", GROUP="kori", MODE="0660"
 
 # Panel: the Kraken's hidraw node carries the display commands, and its
 # usbfs node the framebuffer's bulk endpoint.
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1e71", ATTRS{idProduct}=="300e", TAG+="uaccess"
-SUBSYSTEM=="usb", ATTR{idVendor}=="1e71", ATTR{idProduct}=="300e", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1e71", ATTRS{idProduct}=="300e", GROUP="kori", MODE="0660"
+SUBSYSTEM=="usb", ATTR{idVendor}=="1e71", ATTR{idProduct}=="300e", GROUP="kori", MODE="0664"
 
 # Cooling: the kraken2023 hwmon attributes.
 #

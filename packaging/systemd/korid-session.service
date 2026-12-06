@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: 2026 Arthur Jean
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The per-user unit, for a tarball or a source install that runs the daemon
+# from the home directory without root. Packages install the machine's service
+# instead (packaging/systemd/korid.service), and this unit's daemon refuses to
+# start while that service answers. Its user reaches the devices by being in
+# the `kori` group, which the udev rule hands them to.
+
+[Unit]
+Description=Kori cooling daemon
+Documentation=https://github.com/arthjean/kori
+
+# Started with the graphical session rather than with the user's manager: a
+# session daemon serves the user at the desktop, and a lingering manager the
+# machine brings up at boot has no one to serve yet.
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/korid
+
+# The daemon holds one lock per device. Restarting instantly on a failure makes
+# those locks flap, so a failed start waits before the next attempt.
+Restart=on-failure
+RestartSec=5s
+# 75 is the daemon declining to start because the machine's service already
+# answers (EXIT_SERVICE_ANSWERS in crates/daemon/src/main.rs). Nothing changes
+# five seconds later, so it is not retried.
+RestartPreventExitStatus=75
+
+# The daemon degrades to read-only rather than escalating, so it never needs a
+# privilege it did not start with.
+NoNewPrivileges=yes
+
+# Normal operation opens zero network sockets: the only one it binds is the
+# AF_UNIX socket in $XDG_RUNTIME_DIR. This makes the kernel enforce that
+# invariant instead of leaving it to the code.
+RestrictAddressFamilies=AF_UNIX
+
+# The machine's service carries a wider sandbox that is not repeated here. In a
+# per-user manager, options such as ProtectKernelModules or ProtectHostname are
+# only available by implying PrivateUsers= (systemd.exec(5)), which maps every
+# group but the user's own to nobody: the `kori` group the hwmon attributes are
+# handed to would stop granting anything.
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Arthur Jean
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Enables the machine's service when a package is installed. Without it a
+# distribution whose own presets end in `disable *`, as Fedora's do, installs a
+# service nothing ever starts.
+enable korid.service

@@ -54,7 +54,7 @@ with tarfile.open(fileobj=raw, mode="w", format=tarfile.GNU_FORMAT) as tar:
     for binary in ["kori", "korid", "korictl", "kori-update"]:
         add(tar, f"{top}/bin/{binary}", f"#!/bin/sh\necho '{binary} {version}'\n".encode(), 0o755)
     for source, target in [
-        ("packaging/systemd/korid.service", "lib/systemd/user/korid.service"),
+        ("packaging/systemd/korid-session.service", "lib/systemd/user/korid.service"),
         ("packaging/udev/70-kori.rules", "lib/udev/rules.d/70-kori.rules"),
         ("packaging/install.sh", "install.sh"),
     ]:

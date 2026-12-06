@@ -52,12 +52,15 @@ package() {
     # updater only says a release exists.
     printf 'aur\n' | install -Dm0644 /dev/stdin "$pkgdir/usr/lib/kori/install-method"
 
-    # The tarball's unit starts the daemon from the home directory, which is
-    # where its own installer puts it. A packaged unit names /usr/bin, and
-    # systemd takes an absolute path there.
-    sed 's|^ExecStart=.*|ExecStart=/usr/bin/korid|' lib/systemd/user/korid.service |
-        install -Dm0644 /dev/stdin "$pkgdir/usr/lib/systemd/user/korid.service"
-
+    # The machine's service, as the .deb and the .rpm install it, and the two
+    # scripts they run, which kori.install calls so all three behave alike.
+    install -Dm0644 lib/systemd/system/korid.service \
+        "$pkgdir/usr/lib/systemd/system/korid.service"
+    install -Dm0644 lib/systemd/system-preset/80-kori.preset \
+        "$pkgdir/usr/lib/systemd/system-preset/80-kori.preset"
+    install -Dm0644 lib/sysusers.d/kori.conf "$pkgdir/usr/lib/sysusers.d/kori.conf"
+    install -Dm0755 lib/kori/postinstall "$pkgdir/usr/lib/kori/postinstall"
+    install -Dm0755 lib/kori/preremove "$pkgdir/usr/lib/kori/preremove"
     install -Dm0644 lib/udev/rules.d/70-kori.rules \
         "$pkgdir/usr/lib/udev/rules.d/70-kori.rules"
 

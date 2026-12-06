@@ -77,6 +77,14 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# A package's service is the machine's, run as another user: this script cannot
+# stop it, and the daemon it starts would decline to run beside it.
+if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
+  echo "dev.sh: the machine's $SERVICE is running; stop it first:" >&2
+  echo "  sudo systemctl stop $SERVICE" >&2
+  exit 1
+fi
+
 if systemctl --user is-active --quiet "$SERVICE" 2>/dev/null; then
   echo "dev.sh: stopping $SERVICE for this session"
   systemctl --user stop "$SERVICE"

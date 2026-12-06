@@ -129,19 +129,22 @@ fi
 
 # The daemon has to be there before anything is measured, because both its own
 # budgets and the client latency are measured against it.
-korid_pid=$(pgrep -u "$(id -u)" -x korid || true)
+# Any user's: a package runs it as `korid`, whose /proc/PID/status and stat are
+# as readable as this user's own daemon.
+korid_pid=$(pgrep -x korid || true)
 if [[ -z $korid_pid ]]; then
-  echo "budgets.sh: korid is not running; start it with 'systemctl --user start korid'" \
-    "(or 'scripts/dev.sh --release') and run this again. Nothing was measured." >&2
+  echo "budgets.sh: korid is not running; start it with 'sudo systemctl start korid'" \
+    "(a package), 'systemctl --user start korid' (a session install) or" \
+    "'scripts/dev.sh --release', and run this again. Nothing was measured." >&2
   exit 3
 fi
 if [[ $(wc -w <<<"$korid_pid") -ne 1 ]]; then
-  echo "budgets.sh: more than one korid runs as this user ($(tr '\n' ' ' <<<"$korid_pid")); stop all but one" >&2
+  echo "budgets.sh: more than one korid runs ($(tr '\n' ' ' <<<"$korid_pid")); stop all but one" >&2
   exit 2
 fi
 if ! "$korictl" status >/dev/null 2>&1; then
-  echo "budgets.sh: korid (pid $korid_pid) does not answer on its socket; start it with" \
-    "'systemctl --user start korid' and run this again. Nothing was measured." >&2
+  echo "budgets.sh: korid (pid $korid_pid) does not answer on its socket; restart it" \
+    "and run this again. Nothing was measured." >&2
   exit 3
 fi
 

@@ -273,10 +273,14 @@ jobs:
           test -f /usr/share/icons/hicolor/scalable/apps/kori.svg
           test -f /usr/share/metainfo/io.github.arthjean.kori.metainfo.xml
           test -f /usr/share/doc/kori/copyright
-          grep -q '^ExecStart=/usr/bin/korid$' /usr/lib/systemd/user/korid.service
-          # The postinstall ran and created the group the udev rule hands the
-          # hwmon attributes to.
+          grep -q '^ExecStart=/usr/bin/korid$' /usr/lib/systemd/system/korid.service
+          test -f /usr/lib/systemd/system-preset/80-kori.preset
+          test -f /usr/lib/sysusers.d/kori.conf
+          # The postinstall ran: the group the udev rule hands the devices to,
+          # and the user the service runs as. Whether the service then starts
+          # is the boot job's question, since no init runs in this container.
           getent group kori
+          getent passwd korid
 
       - name: Assert the binaries resolve their libraries
         run: |
@@ -363,8 +367,11 @@ jobs:
           test -f /usr/share/icons/hicolor/scalable/apps/kori.svg
           test -f /usr/share/metainfo/io.github.arthjean.kori.metainfo.xml
           test -f /usr/share/licenses/kori/LICENSE
-          grep -q '^ExecStart=/usr/bin/korid$' /usr/lib/systemd/user/korid.service
+          grep -q '^ExecStart=/usr/bin/korid$' /usr/lib/systemd/system/korid.service
+          test -f /usr/lib/systemd/system-preset/80-kori.preset
+          test -f /usr/lib/sysusers.d/kori.conf
           getent group kori
+          getent passwd korid
 
       - name: Assert the binaries resolve their libraries
         run: |
@@ -450,8 +457,40 @@ jobs:
           "$HOME/.local/bin/korictl" version
           "$HOME/.local/bin/kori-update" --version
 
+  boot:
+    name: boot ${{ matrix.image }} and install the ${{ matrix.kind }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: rpm
+            image: fedora:41
+          - kind: deb
+            image: debian:12
+          - kind: deb
+            image: ubuntu:22.04
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: assets
+
+      # The smoke jobs above run in a container with no init, so none of them
+      # can tell a service that starts from one nothing ever starts. This boots
+      # systemd and installs the package the way a download button does.
+      - name: Install on a booted system and check the service serves
+        run: |
+          set -eu
+          package=$(ls assets/*.${{ matrix.kind }})
+          scripts/package-boot-test.sh "$package" "${{ matrix.image }}"
+
   publish:
-    needs: [build, smoke-deb, smoke-rpm, smoke-tarball]
+    needs: [build, smoke-deb, smoke-rpm, smoke-tarball, boot]
     runs-on: ubuntu-latest
 
     permissions:

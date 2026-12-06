@@ -8,9 +8,14 @@
 # The kori group is left in place. Deleting it would orphan the group ownership
 # on any hwmon attribute the rule already changed, and would silently drop the
 # membership of every account that has it, for a reinstall to recreate a group
-# with a different id. A stale empty system group costs nothing.
+# with a different id. A stale empty system group costs nothing. The `korid`
+# user stays for the same reason: /var/lib/kori is still its own.
 
 set -eu
+
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
 
 if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules || true
