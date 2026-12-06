@@ -315,6 +315,9 @@ fn restart_and_validate(
     dirs: &Dirs,
     err: &mut dyn Write,
 ) -> Answer {
+    if korid.restarted_by_its_package() {
+        return await_version(expected, window, dirs, err);
+    }
     if korid.needs_reload().unwrap_or(false) {
         let reloaded = korid.reload();
         local::log(
@@ -356,6 +359,46 @@ fn restart_and_validate(
         std::thread::sleep(POLL);
     }
     Answer::Silent
+}
+
+/// Waits for the machine's service to answer as `expected`.
+///
+/// The package's script restarted it while the package manager ran, so there
+/// is nothing to restart: only an answer to wait for. The last version heard is
+/// what a timeout reports, so a service still on the old binary is a version
+/// mismatch rather than silence.
+fn await_version(expected: &str, window: Duration, dirs: &Dirs, err: &mut dyn Write) -> Answer {
+    let socket = socket_path_from_env();
+    let started = Instant::now();
+    let deadline = started + window;
+    let mut heard = None;
+    while Instant::now() < deadline {
+        match Client::connect_with_timeout(&socket, HELLO_TIMEOUT) {
+            Ok(client) if client.daemon_version() == expected => {
+                local::log(
+                    dirs,
+                    err,
+                    &format!(
+                        "restart: the service answered {expected} after {} ms",
+                        started.elapsed().as_millis()
+                    ),
+                );
+                return Answer::Version(expected.to_owned());
+            }
+            Ok(client) => heard = Some(client.daemon_version().to_owned()),
+            Err(ClientError::Refused(IpcError::UnsupportedProtocol { .. })) => {
+                return Answer::OtherProtocol;
+            }
+            Err(_) => {}
+        }
+        std::thread::sleep(POLL);
+    }
+    local::log(
+        dirs,
+        err,
+        &format!("restart: the service still answers {heard:?}, {expected} expected"),
+    );
+    heard.map_or(Answer::Silent, Answer::Version)
 }
 
 /// Starts the stable `kori` in its own process group, detached from this
