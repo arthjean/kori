@@ -43,9 +43,10 @@ deprecated field is still waiting on: [`docs/schema-history.md`](./docs/schema-h
 
 ### Changed
 
-- The service admits root, its own user and any user with an active session at
-  the machine, as logind reports it, and asks again on every write: a user who
-  switched away keeps reading but cannot write.
+- The service admits root, its own user and any user with a local session in
+  the foreground of a seat, as logind describes it, and asks again on every
+  write: a user who switched away keeps reading but cannot write, and an SSH
+  login, which has no seat, is refused.
 - The window's message for an unreachable service names no command to run.
 
 ## 0.2.0 - 2026-12-05

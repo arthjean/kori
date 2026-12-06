@@ -20,8 +20,10 @@ Every `json` block below is a sequence of real frames, one per line, and
   no network socket of any kind.
 - **The user at the machine.** The daemon reads the peer's credentials from the
   kernel (`SO_PEERCRED`) on every connection. The service's socket is mode
-  `0666` and it admits root, its own user, and any user logind reports
-  `active`: one of their sessions is in the foreground on a local seat. A
+  `0666` and it admits root, its own user, and any user one of whose logind
+  sessions is attached to a seat, local, of class `user` and active, meaning in
+  the foreground of that seat. logind's `active` alone is not the test: it is
+  also true of every session without a seat, an SSH login included. A
   session daemon's socket is mode `0600` and admits its own user alone. Any
   other peer is answered `peer_rejected` and closed. The service asks again on
   every write, so a connection whose user switched away keeps reading and is

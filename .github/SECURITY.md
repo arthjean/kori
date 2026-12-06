@@ -46,7 +46,8 @@ interesting failures are not the usual web ones. In rough order of severity:
   an earlier per-user `korid`, enabling and starting `korid.service`, and
   refreshing caches.
 - The machine's service admitting a peer that is neither root, its own user,
-  nor a user logind reports active at the machine, or letting such a peer
+  nor a user with a local session in the foreground of a seat, as logind
+  describes it (an SSH login has no seat and is refused), or letting such a peer
   write (`crates/daemon/src/access.rs`).
 
 ## What is not a vulnerability
